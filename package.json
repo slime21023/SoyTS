@@ -1,0 +1,30 @@
+{
+  "name": "soyts-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "workspaces": {
+    "packages": [
+      "packages/*",
+      "examples/*"
+    ],
+    "catalog": {
+      "@types/bun": "^1.5.0",
+      "@types/node": "^24",
+      "typescript": "^7.1.2"
+    }
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "check": "biome check . && bun scripts/check-boundaries.ts",
+    "ci": "bun run check && turbo run build typecheck test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/bun": "catalog:",
+    "turbo": "^2.11.17",
+    "typescript": "catalog:"
+  }
+}

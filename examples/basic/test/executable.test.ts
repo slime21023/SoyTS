@@ -1,0 +1,22 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+
+const executable = join(
+  import.meta.dir,
+  "..",
+  "dist",
+  process.platform === "win32" ? "basic.exe" : "basic",
+);
+
+test("編譯出的執行檔可以回應請求", async () => {
+  const child = Bun.spawn([executable], { env: { ...process.env, PORT: "0" }, stdout: "pipe" });
+  try {
+    const { value } = await child.stdout.getReader().read();
+    const url = new TextDecoder().decode(value).trim();
+    const response = await fetch(url);
+    expect(await response.text()).toBe("hello from SoyTS");
+  } finally {
+    child.kill();
+    await child.exited;
+  }
+});

@@ -1,0 +1,19 @@
+{
+  "name": "@soyts/example-basic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "soyts build src/main.ts --outfile dist/basic",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@soyts/adapter-bun": "workspace:*",
+    "@soyts/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@soyts/cli": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}
