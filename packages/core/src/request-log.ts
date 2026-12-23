@@ -1,3 +1,4 @@
+import { getClientAddress } from "./client-address.ts";
 import { toProblemResponse } from "./errors.ts";
 import type { Logger } from "./logger.ts";
 import type { Middleware } from "./middleware.ts";
@@ -31,6 +32,7 @@ export function requestLog({ logger = console }: RequestLogOptions = {}): Middle
         method: request.method,
         path: new URL(request.url).pathname,
         route: matchedRoutes.get(request),
+        clientAddress: getClientAddress(request),
         status,
         durationMs: Math.round((performance.now() - start) * 10) / 10,
       });

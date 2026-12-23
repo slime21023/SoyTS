@@ -4,6 +4,7 @@ const allowed: Record<string, string[]> = {
   "@soyts/adapter-bun": ["@soyts/core"],
   "@soyts/adapter-node": ["@soyts/core"],
   "@soyts/cli": [],
+  "@soyts/conformance": ["@soyts/core"],
 };
 
 // core 要能在任何 WinterTC 環境執行，外部相依逐一審過才加入。

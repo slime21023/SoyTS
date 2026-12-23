@@ -12,6 +12,7 @@ import {
   HttpError,
   type ServeOptions,
   type Server,
+  setClientAddress,
   toProblemResponse,
 } from "@soyts/core";
 
@@ -67,8 +68,35 @@ function discardBody(incoming: IncomingMessage): void {
   incoming.resume();
 }
 
+/** 監聽所有介面時，回報可以直接連線的 localhost。 */
+function serverUrl(hostname: string | undefined, port: number): URL {
+  const all = hostname === undefined || hostname === "0.0.0.0" || hostname === "::";
+  const host = all ? "localhost" : hostname.includes(":") ? `[${hostname}]` : hostname;
+  return new URL(`http://${host}:${port}/`);
+}
+
+// Request 不接受這些方法。
+const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
+
 export function createServer(app: App, options: ServeOptions): Server {
+  const { logger = console } = options;
   let active: { server: HttpServer; url: URL } | undefined;
+
+  /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
+  async function respond(incoming: IncomingMessage, signal: AbortSignal): Promise<Response> {
+    if (unsupportedMethods.has(incoming.method ?? "")) return toProblemResponse(new HttpError(501));
+    const url = requestUrl(incoming);
+    if (url === undefined) return toProblemResponse(new HttpError(400));
+    const request = toRequest(incoming, url, signal);
+    const address = incoming.socket.remoteAddress;
+    if (address !== undefined) setClientAddress(request, address);
+    try {
+      return await app.fetch(request);
+    } catch (error) {
+      if (!signal.aborted) logger.error("請求處理失敗", { error, method: request.method });
+      return toProblemResponse(error);
+    }
+  }
 
   async function handle(incoming: IncomingMessage, outgoing: ServerResponse) {
     // 回應還沒送完連線就關閉，代表用戶端中斷了。
@@ -77,15 +105,10 @@ export function createServer(app: App, options: ServeOptions): Server {
       if (!outgoing.writableFinished) disconnected.abort();
     });
     try {
-      const url = requestUrl(incoming);
-      const response =
-        url === undefined
-          ? toProblemResponse(new HttpError(400))
-          : await app.fetch(toRequest(incoming, url, disconnected.signal));
-      await send(response, outgoing);
+      await send(await respond(incoming, disconnected.signal), outgoing);
     } catch (error) {
       if (disconnected.signal.aborted) return;
-      console.error(error);
+      logger.error("回應傳送失敗", { error, method: incoming.method });
       if (outgoing.headersSent) outgoing.destroy();
       else outgoing.writeHead(500).end();
     } finally {
@@ -103,10 +126,16 @@ export function createServer(app: App, options: ServeOptions): Server {
       const server = createHttpServer(handle);
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
-        server.listen(options.port, resolve);
+        server.listen(
+          {
+            port: options.port,
+            ...(options.hostname === undefined ? {} : { host: options.hostname }),
+          },
+          resolve,
+        );
       });
       const { port } = server.address() as AddressInfo;
-      active = { server, url: new URL(`http://localhost:${port}/`) };
+      active = { server, url: serverUrl(options.hostname, port) };
     },
     async stop(signal) {
       if (!active) return;

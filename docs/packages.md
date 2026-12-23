@@ -7,6 +7,7 @@
 | `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `rou3`、`croner`） |
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
+| `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
 | `@soyts/cli`          | 建置指令（`soyts build`）                 | Bun              | 無                         |
 | `examples/basic`      | 組裝範例，兼作執行檔的整合測試            |                  | 全部                       |
 
@@ -64,6 +65,15 @@
 - 放在 TLS 代理後面時 `request.url` 是 `http`。`X-Forwarded-*` 目前不處理。
 
 部署相關的注意事項見 [deployment.md](deployment.md)。
+
+## adapter 要做到的事
+
+新的 adapter 要通過 `@soyts/conformance` 的全部案例。
+
+- `createServer` 支援 `hostname`、`logger`。
+- 用 `setClientAddress` 提供直接連線的位址。`getClientAddress` 不讀 `X-Forwarded-For`。
+- 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
+- app 丟出的錯誤回 500 且不含細節。
 
 ## 定時任務
 

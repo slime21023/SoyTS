@@ -9,6 +9,7 @@ export {
   type RouteOptions,
   route,
 } from "./app.ts";
+export { getClientAddress, setClientAddress } from "./client-address.ts";
 export {
   HttpError,
   type HttpErrorOptions,

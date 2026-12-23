@@ -1,4 +1,5 @@
 import { addRoute, compareRoutes, createRouter, findRoute, type InferRouteParams } from "rou3";
+import { getClientAddress, setClientAddress } from "./client-address.ts";
 import { HttpError, toProblemResponse } from "./errors.ts";
 import {
   assertLimits,
@@ -136,6 +137,8 @@ export function createApp({
       const limits = { ...appLimits, ...found?.data.limits };
       const { request, deadline, clear } = limitRequest(original, limits);
       if (found) matchedRoutes.set(request, found.data.path);
+      const address = getClientAddress(original);
+      if (address !== undefined) setClientAddress(request, address);
 
       let response: Response;
       try {

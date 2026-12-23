@@ -12,6 +12,8 @@ const integer = (fallback: number, max: number) =>
 
 export const ConfigSchema = v.object({
   PORT: integer(3000, 65_535),
+  /** 監聽的位址，省略時接受所有介面。 */
+  HOST: v.optional(v.string()),
   GREETING: v.optional(v.string(), "hello"),
   /** 多個副本時只讓一個執行定時任務，其他設成 false。 */
   RUN_JOBS: v.pipe(

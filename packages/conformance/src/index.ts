@@ -1,0 +1,343 @@
+/**
+ * 每個 adapter 都要通過的行為。只用 node:assert 與 node:net，
+ * 讓 bun test 和 node --test 跑同一份。
+ */
+import assert from "node:assert/strict";
+import { connect } from "node:net";
+import {
+  type App,
+  createApp,
+  getClientAddress,
+  type Logger,
+  route,
+  type ServeOptions,
+  type Server,
+  type StandardSchemaV1,
+  validateBody,
+} from "@soyts/core";
+
+export type CreateServer = (app: App, options: ServeOptions) => Server;
+
+export interface Case {
+  name: string;
+  run(createServer: CreateServer): Promise<void>;
+}
+
+const silent: Logger = { info() {}, warn() {}, error() {} };
+
+async function serving(
+  createServer: CreateServer,
+  app: App,
+  use: (server: Server) => Promise<void>,
+  options: Partial<ServeOptions> = {},
+): Promise<void> {
+  const server = createServer(app, { port: 0, logger: silent, ...options });
+  await server.start();
+  try {
+    await use(server);
+  } finally {
+    await server.stop(AbortSignal.timeout(2000));
+  }
+}
+
+/** fetch() 不能自訂 Host，也會先整理網址，所以直接送原始的請求。回傳整個回應。 */
+function raw(server: Server, text: string, host = "localhost"): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(Number(server.url.port), host, () => socket.write(text));
+    let data = "";
+    socket.on("data", (chunk) => {
+      data += chunk;
+    });
+    socket.on("error", reject);
+    socket.on("close", () => resolve(data));
+  });
+}
+
+const request = (line: string, host = "localhost") =>
+  `${line} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`;
+const statusOf = (response: string) => response.slice(9, 12);
+
+const within = <T>(ms: number, work: Promise<T>): Promise<T | "逾時"> =>
+  Promise.race([work, new Promise<"逾時">((resolve) => setTimeout(resolve, ms, "逾時").unref())]);
+
+/** 一個不會自己結束的請求。 */
+function pendingApp(handle: (request: Request) => Promise<Response>) {
+  const started = Promise.withResolvers<Request>();
+  const app: App = {
+    fetch: (incoming) => {
+      started.resolve(incoming);
+      return handle(incoming);
+    },
+  };
+  return { app, started: started.promise };
+}
+
+const anything: StandardSchemaV1 = {
+  "~standard": { version: 1, vendor: "conformance", validate: (value) => ({ value }) },
+};
+const limited = createApp({
+  logger: silent,
+  routes: [
+    route("POST", "/", { maxBodyBytes: 1024, middleware: [validateBody(anything)] }, () => {
+      return new Response();
+    }),
+  ],
+});
+
+// 分塊傳送沒有 Content-Length，伺服器讀到一半才發現超過上限。
+function chunked(chunks: number): ReadableStream<Uint8Array> {
+  const chunk = new Uint8Array(64 * 1024).fill(97);
+  let sent = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (sent++ < chunks) controller.enqueue(chunk);
+      else controller.close();
+    },
+  });
+}
+
+function post(url: URL, body: string | ReadableStream<Uint8Array>) {
+  const init: RequestInit & { duplex: "half" } = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    duplex: "half",
+  };
+  return fetch(url, init);
+}
+
+export const cases: readonly Case[] = [
+  {
+    name: "把請求交給 app 並回傳狀態、header 與 body",
+    run: (createServer) =>
+      serving(
+        createServer,
+        {
+          fetch: async (incoming) =>
+            new Response(await incoming.text(), {
+              status: 201,
+              headers: [
+                ["set-cookie", "a=1"],
+                ["set-cookie", "b=2"],
+              ],
+            }),
+        },
+        async (server) => {
+          const response = await fetch(server.url, { method: "POST", body: "soy" });
+          assert.equal(response.status, 201);
+          assert.equal(await response.text(), "soy");
+          assert.deepEqual(response.headers.getSetCookie(), ["a=1", "b=2"]);
+        },
+      ),
+  },
+  {
+    name: "直接回傳請求的 body 時內容完整",
+    run: (createServer) =>
+      serving(
+        createServer,
+        { fetch: (incoming) => new Response(incoming.body) },
+        async (server) => {
+          const sent = "a".repeat(4 * 1024 * 1024);
+          const response = await fetch(server.url, { method: "POST", body: sent });
+          assert.equal((await response.text()).length, sent.length);
+        },
+      ),
+  },
+  {
+    name: "啟動前讀 url 會丟出錯誤，重複 stop 不會",
+    run: async (createServer) => {
+      const server = createServer({ fetch: () => new Response() }, { port: 0 });
+      assert.throws(() => server.url, /尚未啟動/);
+      await server.start();
+      await server.stop();
+      await server.stop();
+    },
+  },
+  {
+    name: "port 被占用時 start 失敗",
+    run: (createServer) =>
+      serving(createServer, { fetch: () => new Response() }, async (first) => {
+        const second = createServer(first as unknown as App, { port: Number(first.url.port) });
+        try {
+          await assert.rejects(second.start());
+        } finally {
+          await second.stop();
+        }
+      }),
+  },
+  {
+    name: "hostname 限制監聽的位址",
+    run: (createServer) =>
+      serving(
+        createServer,
+        { fetch: () => new Response("ok") },
+        async (server) => {
+          assert.equal(server.url.hostname, "127.0.0.1");
+          assert.equal(await (await fetch(server.url)).text(), "ok");
+          await assert.rejects(raw(server, request("GET /"), "::1"));
+        },
+        { hostname: "127.0.0.1" },
+      ),
+  },
+  {
+    name: "提供用戶端位址，經過 createApp 仍拿得到",
+    run: (createServer) => {
+      const app = createApp({
+        routes: [route("GET", "/", (incoming) => new Response(getClientAddress(incoming)))],
+      });
+      return serving(
+        createServer,
+        app,
+        async (server) => {
+          const response = await fetch(server.url, { headers: { "x-forwarded-for": "1.2.3.4" } });
+          assert.equal(await response.text(), "127.0.0.1");
+        },
+        { hostname: "127.0.0.1" },
+      );
+    },
+  },
+  {
+    name: "app 丟出錯誤時回 500、不含細節，寫進指定的 logger",
+    run: async (createServer) => {
+      const logged: string[] = [];
+      const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
+      const app: App = {
+        fetch: () => {
+          throw new Error("secret");
+        },
+      };
+      await serving(
+        createServer,
+        app,
+        async (server) => {
+          const response = await fetch(server.url);
+          assert.equal(response.status, 500);
+          assert.ok(!(await response.text()).includes("secret"));
+          assert.equal(logged.length, 1);
+        },
+        { logger },
+      );
+    },
+  },
+  {
+    name: "不支援的方法回 501",
+    run: (createServer) =>
+      serving(createServer, { fetch: () => new Response() }, async (server) => {
+        assert.equal(statusOf(await raw(server, request("TRACE /"))), "501");
+      }),
+  },
+  {
+    name: "Host 不能改變 app 看到的路徑",
+    run: async (createServer) => {
+      const seen: string[] = [];
+      const app: App = {
+        fetch: (incoming) => {
+          seen.push(new URL(incoming.url).pathname);
+          return new Response();
+        },
+      };
+      await serving(createServer, app, async (server) => {
+        for (const host of ["x/admin#", "x/admin?", "a@b", "bad host", "x:99999", ""]) {
+          const status = statusOf(await raw(server, request("GET /public", host)));
+          assert.deepEqual([host, status], [host, "400"]);
+        }
+        for (const host of ["localhost", "example.com:8080", "[::1]:80"]) {
+          const status = statusOf(await raw(server, request("GET /public", host)));
+          assert.deepEqual([host, status], [host, "200"]);
+        }
+        assert.deepEqual(seen, ["/public", "/public", "/public"]);
+      });
+    },
+  },
+  {
+    name: "串流中途出錯不會被當成正常結束",
+    run: (createServer) => {
+      const app: App = {
+        fetch: () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("part"));
+                setTimeout(() => controller.error(new Error("boom")), 30);
+              },
+            }),
+          ),
+      };
+      return serving(createServer, app, async (server) => {
+        // 有的運行時直接重置連線，同樣不是正常結束。
+        const response = await raw(server, request("GET /")).catch(() => "");
+        assert.ok(!response.endsWith("0\r\n\r\n"));
+      });
+    },
+  },
+  {
+    name: "用戶端中斷時中止 request.signal",
+    run: async (createServer) => {
+      const { app, started } = pendingApp(() => new Promise<Response>(() => {}));
+      await serving(createServer, app, async (server) => {
+        const client = new AbortController();
+        const pending = fetch(server.url, { signal: client.signal }).catch(() => "aborted");
+        const { signal } = await started;
+        const aborted = new Promise((resolve) => signal.addEventListener("abort", resolve));
+        client.abort();
+        assert.notEqual(await within(1000, aborted), "逾時");
+        await pending;
+      });
+    },
+  },
+  {
+    name: "body 超過上限時用戶端收得到 413",
+    run: (createServer) =>
+      serving(createServer, limited, async (server) => {
+        for (const body of ["a".repeat(2048), chunked(1), chunked(64)]) {
+          assert.equal((await post(server.url, body)).status, 413);
+        }
+      }),
+  },
+  {
+    // 沒讀完的 body 若占住連線，stop() 會一直等下去。
+    name: "body 沒讀完不會拖住關閉",
+    run: (createServer) =>
+      serving(createServer, limited, async (server) => {
+        for (const path of ["/", "/nothing"]) {
+          const response = await post(new URL(path, server.url), "a".repeat(8 * 1024 * 1024));
+          await response.text();
+        }
+        assert.notEqual(await within(1000, server.stop(AbortSignal.timeout(3000))), "逾時");
+      }),
+  },
+  {
+    // 請求處理完之後連線會變成閒置，不能等 keep-alive 逾時才結束。
+    name: "有請求處理中時，stop 在請求完成後就結束",
+    run: async (createServer) => {
+      const gate = Promise.withResolvers<void>();
+      const { app, started } = pendingApp(async () => {
+        await gate.promise;
+        return new Response("done");
+      });
+      await serving(createServer, app, async (server) => {
+        const pending = fetch(server.url).then((response) => response.text());
+        await started;
+        const stopping = server.stop(AbortSignal.timeout(10_000));
+        setTimeout(() => gate.resolve(), 100);
+        assert.notEqual(await within(1000, stopping), "逾時");
+        assert.equal(await pending, "done");
+      });
+    },
+  },
+  {
+    name: "關閉逾時會中斷卡住的請求",
+    run: async (createServer) => {
+      const { app, started } = pendingApp(() => new Promise<Response>(() => {}));
+      await serving(createServer, app, async (server) => {
+        const pending = fetch(server.url).then(
+          () => "responded",
+          () => "aborted",
+        );
+        await started;
+        await server.stop(AbortSignal.timeout(50));
+        assert.equal(await pending, "aborted");
+      });
+    },
+  },
+];

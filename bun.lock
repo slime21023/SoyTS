@@ -15,6 +15,7 @@
       "name": "@soyts/example-basic",
       "dependencies": {
         "@soyts/adapter-bun": "workspace:*",
+        "@soyts/adapter-node": "workspace:*",
         "@soyts/core": "workspace:*",
         "valibot": "^1.6.0",
       },
@@ -31,6 +32,7 @@
         "@soyts/core": "workspace:*",
       },
       "devDependencies": {
+        "@soyts/conformance": "workspace:*",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
@@ -42,6 +44,7 @@
         "@soyts/core": "workspace:*",
       },
       "devDependencies": {
+        "@soyts/conformance": "workspace:*",
         "@types/node": "catalog:",
         "typescript": "catalog:",
       },
@@ -54,6 +57,17 @@
       },
       "devDependencies": {
         "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/conformance": {
+      "name": "@soyts/conformance",
+      "version": "0.0.0",
+      "dependencies": {
+        "@soyts/core": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -103,6 +117,8 @@
     "@soyts/adapter-node": ["@soyts/adapter-node@workspace:packages/adapter-node"],
 
     "@soyts/cli": ["@soyts/cli@workspace:packages/cli"],
+
+    "@soyts/conformance": ["@soyts/conformance@workspace:packages/conformance"],
 
     "@soyts/core": ["@soyts/core@workspace:packages/core"],
 

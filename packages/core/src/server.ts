@@ -1,4 +1,5 @@
 import type { Lifecycle } from "./lifecycle.ts";
+import type { Logger } from "./logger.ts";
 
 /** 各 adapter 建立的 HTTP 服務。可以和其他元件一起放進 startAll。 */
 export interface Server extends Lifecycle {
@@ -12,4 +13,8 @@ export interface Server extends Lifecycle {
 export interface ServeOptions {
   /** 0 代表由系統挑選可用的 port。 */
   port: number;
+  /** 監聽的位址。省略時接受所有介面的連線。 */
+  hostname?: string;
+  /** app 之外的錯誤寫到這裡，預設是 console。 */
+  logger?: Logger;
 }

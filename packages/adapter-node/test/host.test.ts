@@ -18,31 +18,6 @@ function send(port: string, target: string, host: string): Promise<string> {
   });
 }
 
-test("Host 不能改變 app 看到的路徑", async () => {
-  const seen: string[] = [];
-  const server = createServer(
-    {
-      fetch: (request) => {
-        seen.push(new URL(request.url).pathname);
-        return new Response("ok");
-      },
-    },
-    { port: 0 },
-  );
-  await server.start();
-  try {
-    for (const host of ["x/admin#", "x/admin?", "a@b", "bad host", "x:99999", ""]) {
-      assert.deepEqual([host, await send(server.url.port, "/public", host)], [host, "400"]);
-    }
-    for (const host of ["localhost", "example.com:8080", "[::1]:80"]) {
-      assert.deepEqual([host, await send(server.url.port, "/public", host)], [host, "200"]);
-    }
-    assert.deepEqual(seen, ["/public", "/public", "/public"]);
-  } finally {
-    await server.stop(AbortSignal.timeout(2000));
-  }
-});
-
 test("拒絕不是路徑的請求目標與反斜線", async () => {
   const server = createServer({ fetch: () => new Response("ok") }, { port: 0 });
   await server.start();

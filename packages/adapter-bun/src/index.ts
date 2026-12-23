@@ -3,6 +3,7 @@ import {
   HttpError,
   type ServeOptions,
   type Server,
+  setClientAddress,
   toProblemResponse,
 } from "@soyts/core";
 
@@ -30,30 +31,53 @@ function isValid(request: Request): boolean {
   return (host === null || validHost.test(host)) && URL.canParse(request.url);
 }
 
+/** 監聽所有介面時，回報可以直接連線的 localhost。 */
+function serverUrl(hostname: string | undefined, port: number): URL {
+  const all = hostname === undefined || hostname === "0.0.0.0" || hostname === "::";
+  const host = all ? "localhost" : hostname.includes(":") ? `[${hostname}]` : hostname;
+  return new URL(`http://${host}:${port}/`);
+}
+
+// Request 不接受這些方法。
+const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
+
 // 連線閒置超過這個秒數就關閉。
 const idleSeconds = 10;
 
 export function createServer(app: App, options: ServeOptions): Server {
+  const { logger = console } = options;
   let server: ReturnType<typeof Bun.serve> | undefined;
+
+  /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
+  async function respond(request: Request): Promise<Response> {
+    if (unsupportedMethods.has(request.method)) return toProblemResponse(new HttpError(501));
+    if (!isValid(request)) return toProblemResponse(new HttpError(400));
+    try {
+      return await app.fetch(request);
+    } catch (error) {
+      logger.error("請求處理失敗", { error, method: request.method });
+      return toProblemResponse(error);
+    }
+  }
 
   return {
     get url() {
       if (!server) throw new Error("服務尚未啟動");
-      return server.url;
+      return serverUrl(options.hostname, server.port as number);
     },
     async start() {
       if (server) throw new Error("服務已經啟動");
       server = Bun.serve({
         port: options.port,
+        ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
         idleTimeout: idleSeconds,
         fetch: async (request, self) => {
           // 否則執行超過閒置秒數的 handler 會被直接斷線。時限由 app 控制。
           self.timeout(request, 0);
+          const address = self.requestIP(request)?.address;
+          if (address !== undefined) setClientAddress(request, address);
           try {
-            const response = isValid(request)
-              ? await app.fetch(request)
-              : toProblemResponse(new HttpError(400));
-            return closeIfBodyUnread(request, response);
+            return closeIfBodyUnread(request, await respond(request));
           } finally {
             // 一定要改回來，否則回應完的閒置連線永遠不會關閉。
             self.timeout(request, idleSeconds);

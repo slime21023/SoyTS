@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "@soyts/conformance": "workspace:*"
   }
 }

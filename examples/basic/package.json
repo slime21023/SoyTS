@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@soyts/adapter-bun": "workspace:*",
+    "@soyts/adapter-node": "workspace:*",
     "@soyts/core": "workspace:*",
     "valibot": "^1.6.0"
   },
