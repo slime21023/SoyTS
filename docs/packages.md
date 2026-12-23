@@ -45,7 +45,7 @@
 - `validate` 失敗丟出 `ValidationError`。訊息只列欄位名稱，原因在 `error.issues`。在請求裡丟出時轉成 422，所以驗證伺服器自己的資料（例如上游回應）要接住它。
 - AOT 執行檔不會自動讀 `.env`，要提供真正的環境變數。
 - `app.ts` 只組裝，不碰特定平台。`main.ts` 選 adapter，用 `createServer` 建立服務，和其他元件一起交給 `startAll`。
-- `onShutdownSignal` 由 adapter 提供。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
+- `onShutdownSignal` 由 adapter 提供。要先呼叫它，再宣告服務已啟動。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
 
 ## 可觀測性
 
