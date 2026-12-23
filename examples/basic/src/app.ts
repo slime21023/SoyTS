@@ -1,4 +1,12 @@
-import { createApp, createScheduler, type Job, type Lifecycle, route } from "@soyts/core";
+import {
+  createApp,
+  createScheduler,
+  type Job,
+  type Lifecycle,
+  type Logger,
+  requestLog,
+  route,
+} from "@soyts/core";
 import type { Config } from "./config.ts";
 
 /** app 需要的能力用 interface 描述，實作可以替換。 */
@@ -27,9 +35,11 @@ const resetDaily = (counter: VisitCounter): Job => ({
 });
 
 /** 在這裡組裝 app。不碰特定平台，所以換運行時不必改。 */
-export function assemble(config: Config) {
+export function assemble(config: Config, logger: Logger) {
   const counter = createMemoryCounter();
   const app = createApp({
+    logger,
+    middleware: [requestLog({ logger })],
     routes: [
       route("GET", "/", () => new Response("hello from SoyTS")),
       route("GET", "/hello/:name", (_request, { name }) => {
@@ -38,6 +48,6 @@ export function assemble(config: Config) {
     ],
   });
   // 依啟動順序排列，關閉時反向。
-  const parts: Lifecycle[] = [counter, createScheduler([resetDaily(counter)])];
+  const parts: Lifecycle[] = [counter, createScheduler([resetDaily(counter)], { logger })];
   return { app, parts };
 }

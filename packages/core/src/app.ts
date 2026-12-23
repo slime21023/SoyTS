@@ -2,6 +2,8 @@ import { addRoute, compareRoutes, createRouter, findRoute, type InferRouteParams
 import { HttpError, toProblemResponse } from "./errors.ts";
 import type { Logger } from "./logger.ts";
 import { type AnyMiddleware, type Context, type Middleware, runMiddleware } from "./middleware.ts";
+import { getRequestId, withRequestId } from "./request-id.ts";
+import { matchedRoutes } from "./request-log.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
@@ -81,6 +83,7 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
     const { pathname } = new URL(request.url);
     const found = match(request.method, pathname);
     if (found) {
+      matchedRoutes.set(request, found.data.path);
       const params = decodeParams(found.params ?? {});
       if (params === undefined) {
         return toProblemResponse(new HttpError(400, { detail: "路徑的編碼格式錯誤" }));
@@ -107,9 +110,16 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
         response = toProblemResponse(error);
         // 4xx 是用戶端的問題，不寫 log。
         if (response.status >= 500) {
-          logger.error("請求處理失敗", { error, method: request.method, url: request.url });
+          // 不記完整網址，query string 常帶 token。
+          logger.error("請求處理失敗", {
+            error,
+            requestId: getRequestId(request),
+            method: request.method,
+            path: new URL(request.url).pathname,
+          });
         }
       }
+      response = withRequestId(request, response);
       return request.method === "HEAD" ? new Response(null, response) : response;
     },
   };

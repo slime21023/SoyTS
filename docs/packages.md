@@ -48,6 +48,13 @@
 - `app.ts` 只組裝，不碰特定平台。`main.ts` 選 adapter，用 `createServer` 建立服務，和其他元件一起交給 `startAll`。
 - `onShutdownSignal` 由 adapter 提供。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
 
+## 可觀測性
+
+- 每個回應都有 `X-Request-ID`，用 `getRequestId(request)` 取得。請求帶了格式正確的值就沿用，所以它只能用來追查，不能當成可信的識別。
+- 請求 log 要掛上 `requestLog()` 才有。記路徑和路由樣式，不記 query string、header 和 body。
+- `createJsonLogger()` 每筆輸出一行 JSON。預設的 logger 是 `console`。
+- 深層的程式要帶請求 ID 時，由 handler 往下傳。`core` 不使用 `AsyncLocalStorage`。
+
 ## 定時任務
 
 - `core` 的 `createScheduler` 回傳 `Lifecycle`，在目前的程序裡執行 job。時間由 `croner` 計算，各運行時行為一致。
