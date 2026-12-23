@@ -15,6 +15,8 @@ test("編譯出的執行檔可以回應請求", async () => {
     const url = new TextDecoder().decode(value).trim();
     const response = await fetch(url);
     expect(await response.text()).toBe("hello from SoyTS");
+    const greeting = await fetch(new URL("/hello/soy", url));
+    expect(await greeting.text()).toBe("hello, soy");
   } finally {
     child.kill();
     await child.exited;

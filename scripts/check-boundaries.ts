@@ -6,6 +6,9 @@ const allowed: Record<string, string[]> = {
   "@soyts/cli": [],
 };
 
+// core 要能在任何 WinterTC 環境執行，外部相依逐一審過才加入。
+const coreExternal = ["rou3"];
+
 const violations: string[] = [];
 for await (const path of new Bun.Glob("packages/*/package.json").scan(".")) {
   const manifest = await Bun.file(path).json();
@@ -20,8 +23,10 @@ for await (const path of new Bun.Glob("packages/*/package.json").scan(".")) {
       violations.push(`${manifest.name} 不可相依 ${dep}`);
     }
   }
-  if (manifest.name === "@soyts/core" && Object.keys(deps).length > 0) {
-    violations.push("@soyts/core 不可有執行期相依");
+  if (manifest.name === "@soyts/core") {
+    for (const dep of Object.keys(deps).filter((name) => !coreExternal.includes(name))) {
+      violations.push(`@soyts/core 不可相依 ${dep}`);
+    }
   }
 }
 

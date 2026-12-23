@@ -4,7 +4,7 @@
 
 | 套件                  | 內容                                      | 可用的 API       | 可相依的內部套件           |
 | --------------------- | ----------------------------------------- | ---------------- | -------------------------- |
-| `@soyts/core`         | interface、組裝、生命週期、設定、錯誤處理 | 只有 Web API     | 無（也沒有外部執行期相依） |
+| `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `rou3`） |
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
 | `@soyts/cli`          | 建置指令（`soyts build`）                 | Bun              | 無                         |
@@ -17,6 +17,15 @@
 - CLI 是開發工具，不進入 app 的執行檔，所以不與 `core`、adapter 綁在一起。
 - 設定、log、排程等功能先放在 `core`，需要分開匯入時用 subpath export，不另開套件。
 - Workers 等 WinterTC 環境可以直接使用 `App.fetch`，有平台專屬需求時才新增 adapter。
+
+## `core` 收什麼
+
+同時符合三點才收：框架靠它運作、實作確實會替換、只用 Web API 就能表達。
+
+- 路由用 `rou3` 實作。handler 需要的相依物件在 `app.ts` 用參數傳入，沒有容器，也沒有 context 物件。
+- middleware 分全域（`createApp`）與單一路由（`route`）兩層，全域的在外層。受保護的路由在宣告上就看得出來。
+- 生命週期是 `start` / `stop`。啟動依陣列順序，關閉反向。
+- 資料庫、快取、佇列的 interface 由 app 自己定義。
 
 ## 之後可能新增
 

@@ -14,3 +14,23 @@ test("把請求交給 app 並回傳結果", async () => {
     await server.stop();
   }
 });
+
+test("關閉逾時會中斷卡住的請求", async () => {
+  const started = Promise.withResolvers<void>();
+  const server = serve(
+    {
+      fetch: () => {
+        started.resolve();
+        return new Promise<Response>(() => {});
+      },
+    },
+    { port: 0 },
+  );
+  const pending = fetch(server.url).then(
+    () => "responded",
+    () => "aborted",
+  );
+  await started.promise;
+  await server.stop(AbortSignal.timeout(50));
+  expect(await pending).toBe("aborted");
+});

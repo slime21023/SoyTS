@@ -49,9 +49,18 @@ export async function serve(app: App, options: ServeOptions): Promise<Server> {
   const { port } = server.address() as AddressInfo;
   return {
     url: new URL(`http://localhost:${port}/`),
-    stop: () =>
-      new Promise<void>((resolve, reject) => {
+    stop: async (signal) => {
+      const force = () => server.closeAllConnections();
+      const stopped = new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
-      }),
+      });
+      if (signal?.aborted) force();
+      else signal?.addEventListener("abort", force, { once: true });
+      try {
+        await stopped;
+      } finally {
+        signal?.removeEventListener("abort", force);
+      }
+    },
   };
 }
