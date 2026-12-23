@@ -1,5 +1,6 @@
 {
   "name": "soyts-monorepo",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "license": "MIT",
