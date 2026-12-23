@@ -32,6 +32,16 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
   );
 }
 
+/**
+ * 沒讀完的 body 會讓連線一直被占用，回應送出後讀掉丟棄。
+ * Node 原本會自己處理，但 body 交給 Web stream 之後就不會了。
+ */
+function discardBody(incoming: IncomingMessage): void {
+  if (incoming.complete) return;
+  incoming.removeAllListeners("data");
+  incoming.resume();
+}
+
 export async function serve(app: App, options: ServeOptions): Promise<Server> {
   const server = createServer(async (incoming, outgoing) => {
     try {
@@ -40,6 +50,8 @@ export async function serve(app: App, options: ServeOptions): Promise<Server> {
       console.error(error);
       if (outgoing.headersSent) outgoing.destroy();
       else outgoing.writeHead(500).end();
+    } finally {
+      discardBody(incoming);
     }
   });
   await new Promise<void>((resolve, reject) => {

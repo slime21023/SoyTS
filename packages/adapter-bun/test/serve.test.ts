@@ -34,3 +34,14 @@ test("關閉逾時會中斷卡住的請求", async () => {
   await server.stop(AbortSignal.timeout(50));
   expect(await pending).toBe("aborted");
 });
+
+test("直接回傳請求的 body 時內容完整", async () => {
+  const server = serve({ fetch: (request) => new Response(request.body) }, { port: 0 });
+  try {
+    const sent = "a".repeat(4 * 1024 * 1024);
+    const response = await fetch(server.url, { method: "POST", body: sent });
+    expect((await response.text()).length).toBe(sent.length);
+  } finally {
+    await server.stop(AbortSignal.timeout(2000));
+  }
+});

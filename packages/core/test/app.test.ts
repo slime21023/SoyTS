@@ -83,7 +83,7 @@ test("路由的 middleware 只包住該路由，在全域之後執行", async ()
   const scoped = createApp({
     middleware: [trace("global")],
     routes: [
-      route("GET", "/private", handler, { middleware: [trace("a"), trace("b")] }),
+      route("GET", "/private", { middleware: [trace("a"), trace("b")] }, handler),
       route("GET", "/public", handler),
     ],
   });
@@ -99,15 +99,10 @@ test("路由的 middleware 可以擋下請求，HEAD 也一樣", async () => {
   const deny: Middleware = () => new Response(null, { status: 401 });
   const guarded = createApp({
     routes: [
-      route(
-        "GET",
-        "/private",
-        () => {
-          handled = true;
-          return new Response();
-        },
-        { middleware: [deny] },
-      ),
+      route("GET", "/private", { middleware: [deny] }, () => {
+        handled = true;
+        return new Response();
+      }),
     ],
   });
 

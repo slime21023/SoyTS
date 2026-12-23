@@ -31,6 +31,15 @@
 - 生命週期是 `start` / `stop`。啟動依陣列順序，關閉反向。
 - 資料庫、快取、佇列的 interface 由 app 自己定義。
 
+## 錯誤與驗證
+
+- 要回錯誤時丟出 `HttpError`。回應是 RFC 9457 的 `application/problem+json`。
+- 其他錯誤一律回 500，不附細節。5xx 寫進 log，4xx 不寫。
+- middleware 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
+- 驗證接受任何 Standard Schema 工具。body 與 query 用 `validateBody`、`validateQuery`，路徑參數在 handler 裡用 `validate`。
+- 寫法是 `route(method, path, { middleware }, handler)`。middleware 排在 handler 前面，型別才推導得出來。
+- body 大小上限只套用在 `validateBody`。handler 自己讀 `request` 時不受限。
+
 ## 之後可能新增
 
 | 套件             | 何時新增                                    |

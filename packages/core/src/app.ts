@@ -1,4 +1,5 @@
 import { addRoute, compareRoutes, createRouter, findRoute, type InferRouteParams } from "rou3";
+import { HttpError, toProblemResponse } from "./errors.ts";
 import type { Logger } from "./logger.ts";
 import { type AnyMiddleware, type Context, type Middleware, runMiddleware } from "./middleware.ts";
 
@@ -40,16 +41,24 @@ export interface AppOptions {
 }
 
 /** 宣告一條路由。params 的型別由 path 推導，context 由 middleware 推導。 */
-export function route<
-  const Path extends string,
-  const M extends readonly AnyMiddleware[] = readonly [],
->(
+export function route<const Path extends string>(
   method: Method,
   path: Path,
+  handler: Handler<InferRouteParams<Path>>,
+): Route;
+// options 要排在 handler 前面：TypeScript 由左到右推導，
+// 先看到 middleware，handler 才拿得到 context 的型別。M 不可加預設值，
+// 否則直接寫在陣列裡的泛型工廠（validateBody(schema)）推導不出來。
+export function route<const Path extends string, const M extends readonly AnyMiddleware[]>(
+  method: Method,
+  path: Path,
+  options: RouteOptions<M>,
   handler: Handler<InferRouteParams<Path>, NoInfer<Context<M>>>,
-  { middleware }: RouteOptions<M> = {},
-): Route {
-  return { method, path, handler: handler as unknown as Handler, middleware: middleware ?? [] };
+): Route;
+export function route(method: Method, path: string, second: unknown, third?: unknown): Route {
+  const handler = (third ?? second) as Handler;
+  const options = third === undefined ? {} : (second as RouteOptions);
+  return { method, path, handler, middleware: options.middleware ?? [] };
 }
 
 export function createApp({ routes, middleware = [], logger = console }: AppOptions): App {
@@ -73,7 +82,9 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
     const found = match(request.method, pathname);
     if (found) {
       const params = decodeParams(found.params ?? {});
-      if (params === undefined) return new Response("Bad Request", { status: 400 });
+      if (params === undefined) {
+        return toProblemResponse(new HttpError(400, { detail: "路徑的編碼格式錯誤" }));
+      }
       const { handler, middleware } = found.data;
       return await runMiddleware(
         middleware,
@@ -82,12 +93,9 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
       );
     }
     const allowed = methods.filter((method) => findRoute(router, method, pathname));
-    if (allowed.length === 0) return new Response("Not Found", { status: 404 });
+    if (allowed.length === 0) return toProblemResponse(new HttpError(404));
     if (allowed.includes("GET") && !allowed.includes("HEAD")) allowed.push("HEAD");
-    return new Response("Method Not Allowed", {
-      status: 405,
-      headers: { allow: allowed.join(", ") },
-    });
+    return toProblemResponse(new HttpError(405, { headers: { allow: allowed.join(", ") } }));
   }
 
   return {
@@ -96,9 +104,11 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
       try {
         response = await runMiddleware(middleware, request, () => dispatch(request));
       } catch (error) {
-        // 不把錯誤內容回給用戶端。
-        logger.error("未處理的錯誤", { error, method: request.method, url: request.url });
-        response = new Response("Internal Server Error", { status: 500 });
+        // 4xx 是用戶端的問題，不寫 log。
+        if (!(error instanceof HttpError) || error.status >= 500) {
+          logger.error("請求處理失敗", { error, method: request.method, url: request.url });
+        }
+        response = toProblemResponse(error);
       }
       return request.method === "HEAD" ? new Response(null, response) : response;
     },
