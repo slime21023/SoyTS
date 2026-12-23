@@ -82,6 +82,9 @@ export function createServer(app: App, options: ServeOptions): Server {
       const { server } = active;
       active = undefined;
 
+      // close() 只清掉呼叫當下閒置的連線。之後才處理完的要持續清，
+      // 否則得等 keep-alive 逾時。
+      const sweep = setInterval(() => server.closeIdleConnections(), 50);
       const force = () => server.closeAllConnections();
       const stopped = new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
@@ -92,6 +95,7 @@ export function createServer(app: App, options: ServeOptions): Server {
         await stopped;
       } finally {
         signal?.removeEventListener("abort", force);
+        clearInterval(sweep);
       }
     },
   };

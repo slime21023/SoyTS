@@ -61,3 +61,29 @@ test("stop 失敗或逾時，代碼是 1", async () => {
     assert.deepEqual(result.code, 1);
   }
 });
+
+// 請求處理完之後連線會變成閒置，不能等 keep-alive 逾時才結束。
+test("有請求處理中時，stop 在請求完成後就結束", async () => {
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const server = createServer(
+    {
+      fetch: async () => {
+        started.resolve();
+        await gate.promise;
+        return new Response("done");
+      },
+    },
+    { port: 0 },
+  );
+  await server.start();
+  const pending = fetch(server.url).then((response) => response.text());
+  await started.promise;
+
+  const begin = performance.now();
+  const stopping = server.stop(AbortSignal.timeout(10_000));
+  setTimeout(() => gate.resolve(), 100);
+  await stopping;
+  assert.ok(performance.now() - begin < 1000);
+  assert.equal(await pending, "done");
+});
