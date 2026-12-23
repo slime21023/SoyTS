@@ -24,6 +24,10 @@
 
 - 路由用 `rou3` 實作。handler 需要的相依物件在 `app.ts` 用參數傳入，沒有容器，也沒有 context 物件。
 - middleware 分全域（`createApp`）與單一路由（`route`）兩層，全域的在外層。受保護的路由在宣告上就看得出來。
+- middleware 用 `Middleware<Add>` 宣告它提供的資料，呼叫 `next(add)` 交給後續。handler 的第三個參數型別由該路由的 middleware 推導。
+  - 全域 middleware 不提供資料。
+  - middleware 之間的順序依賴，型別檢查不出來。
+  - 多條路由共用一組 middleware 時，陣列要加 `as const`。
 - 生命週期是 `start` / `stop`。啟動依陣列順序，關閉反向。
 - 資料庫、快取、佇列的 interface 由 app 自己定義。
 

@@ -4,7 +4,6 @@ export {
   createApp,
   type Handler,
   type Method,
-  type Middleware,
   type Params,
   type Route,
   type RouteOptions,
@@ -12,4 +11,5 @@ export {
 } from "./app.ts";
 export { type Lifecycle, startAll } from "./lifecycle.ts";
 export type { Logger } from "./logger.ts";
+export type { AnyMiddleware, Context, Middleware } from "./middleware.ts";
 export type { ServeOptions, Server } from "./server.ts";
