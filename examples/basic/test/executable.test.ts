@@ -36,3 +36,16 @@ test("設定錯誤時啟動失敗，輸出欄位名稱但不含內容", async ()
   expect(output).toContain("PORT");
   expect(output).not.toContain("s3cret-value");
 });
+
+// Windows 無法從外部送這些訊號給子程序。
+test.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM"] as const)(
+  "收到 %s 後正常關閉",
+  async (signal) => {
+    const child = Bun.spawn([executable], { env: { ...process.env, PORT: "0" }, stdout: "pipe" });
+    // 印出第一行代表服務已啟動。訊號處理在同一個同步區段裡註冊。
+    await child.stdout.getReader().read();
+    child.kill(signal);
+    // 沒有處理訊號時程序會被直接終止，代碼不會是 0。
+    expect(await child.exited).toBe(0);
+  },
+);
