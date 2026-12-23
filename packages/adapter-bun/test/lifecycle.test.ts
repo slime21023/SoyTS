@@ -84,3 +84,11 @@ test("有請求處理中時，stop 在請求完成後就結束", async () => {
   expect(performance.now() - begin).toBeLessThan(1000);
   expect(await pending).toBe("done");
 });
+
+test("delayMs 過了才呼叫 stop", async () => {
+  const result = await run(
+    `${prelude} const begin = Date.now(); onShutdownSignal(async () => console.log(Date.now() - begin >= 290), { delayMs: 300 }); process.emit("SIGTERM");`,
+  );
+  expect(result.code).toEqual(0);
+  expect(result.output.trim()).toEqual("true");
+});

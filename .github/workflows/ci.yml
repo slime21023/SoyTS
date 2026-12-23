@@ -32,3 +32,12 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - run: bun run ci
+
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # 建置範例映像並實際啟動與關閉。
+      - run: bash scripts/smoke-container.sh

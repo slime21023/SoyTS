@@ -63,6 +63,8 @@
 - Bun 的串流回應超過 10 秒沒有資料會被斷線，長連線要定期送資料。
 - 放在 TLS 代理後面時 `request.url` 是 `http`。`X-Forwarded-*` 目前不處理。
 
+部署相關的注意事項見 [deployment.md](deployment.md)。
+
 ## 定時任務
 
 - `core` 的 `createScheduler` 回傳 `Lifecycle`，在目前的程序裡執行 job。時間由 `croner` 計算，各運行時行為一致。

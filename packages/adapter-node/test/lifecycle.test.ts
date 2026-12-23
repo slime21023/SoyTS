@@ -87,3 +87,11 @@ test("有請求處理中時，stop 在請求完成後就結束", async () => {
   assert.ok(performance.now() - begin < 1000);
   assert.equal(await pending, "done");
 });
+
+test("delayMs 過了才呼叫 stop", async () => {
+  const result = await run(
+    `${prelude} const begin = Date.now(); onShutdownSignal(async () => console.log(Date.now() - begin >= 290), { delayMs: 300 }); process.emit("SIGTERM");`,
+  );
+  assert.deepEqual(result.code, 0);
+  assert.deepEqual(result.output.trim(), "true");
+});
