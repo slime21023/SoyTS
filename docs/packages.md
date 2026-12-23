@@ -4,7 +4,7 @@
 
 | 套件                  | 內容                                      | 可用的 API       | 可相依的內部套件           |
 | --------------------- | ----------------------------------------- | ---------------- | -------------------------- |
-| `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `rou3`） |
+| `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `rou3`、`croner`） |
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
 | `@soyts/cli`          | 建置指令（`soyts build`）                 | Bun              | 無                         |
@@ -39,6 +39,15 @@
 - 驗證接受任何 Standard Schema 工具。body 與 query 用 `validateBody`、`validateQuery`，路徑參數在 handler 裡用 `validate`。
 - 寫法是 `route(method, path, { middleware }, handler)`。middleware 排在 handler 前面，型別才推導得出來。
 - body 大小上限只套用在 `validateBody`。handler 自己讀 `request` 時不受限。
+
+## 定時任務
+
+- `core` 的 `createScheduler` 回傳 `Lifecycle`，在目前的程序裡執行 job。時間由 `croner` 計算，各運行時行為一致。
+- cron 是 5 個欄位或 `@daily` 這類別名，時區預設 UTC。寫錯的設定在建立時就丟錯誤。
+- 不重疊執行、不補跑、失敗不重試。關閉時等執行中的 job，逾時才中止 `signal`。
+- 放進 `startAll` 時排在資料庫等相依元件之後，關閉時才會先停。
+- **多個程序或機器會各自執行同一個 job。** 要只執行一次，由部署方式控制（只讓一個實例啟用排程器），或由 job 自己取鎖。
+- Workers 沒有常駐程序，在平台的 cron 觸發裡直接呼叫 `job.run`。
 
 ## 之後可能新增
 

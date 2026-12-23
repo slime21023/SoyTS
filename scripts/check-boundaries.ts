@@ -7,7 +7,7 @@ const allowed: Record<string, string[]> = {
 };
 
 // core 要能在任何 WinterTC 環境執行，外部相依逐一審過才加入。
-const coreExternal = ["rou3"];
+const coreExternal = ["croner", "rou3"];
 
 const violations: string[] = [];
 for await (const path of new Bun.Glob("packages/*/package.json").scan(".")) {

@@ -22,6 +22,7 @@
     "typescript": "catalog:"
   },
   "dependencies": {
+    "croner": "^11.2.0",
     "rou3": "^1.0.0"
   }
 }
