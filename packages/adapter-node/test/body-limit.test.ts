@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createApp, route, type StandardSchemaV1, validateBody } from "@soyts/core";
-import { serve } from "../src/index.ts";
+import { createServer } from "../src/index.ts";
 
 const anything: StandardSchemaV1 = {
   "~standard": { version: 1, vendor: "test", validate: (value) => ({ value }) },
@@ -32,7 +32,8 @@ function chunked(chunks: number): ReadableStream<Uint8Array> {
 }
 
 test("body 超過上限時用戶端收得到 413", async () => {
-  const server = await serve(app, { port: 0 });
+  const server = createServer(app, { port: 0 });
+  await server.start();
   try {
     for (const body of ["a".repeat(2048), chunked(1), chunked(64)]) {
       const init: RequestInit & { duplex: "half" } = {
@@ -51,7 +52,8 @@ test("body 超過上限時用戶端收得到 413", async () => {
 
 // 沒讀完的 body 若占住連線，stop() 會一直等下去。
 test("body 沒讀完不會拖住關閉", async () => {
-  const server = await serve(app, { port: 0 });
+  const server = createServer(app, { port: 0 });
+  await server.start();
   for (const path of ["/", "/nothing"]) {
     const response = await fetch(new URL(path, server.url), {
       method: "POST",

@@ -9,7 +9,13 @@ export {
   type RouteOptions,
   route,
 } from "./app.ts";
-export { HttpError, type HttpErrorOptions, toProblemResponse } from "./errors.ts";
+export {
+  HttpError,
+  type HttpErrorOptions,
+  toProblemResponse,
+  ValidationError,
+  type ValidationIssue,
+} from "./errors.ts";
 export { type Lifecycle, startAll } from "./lifecycle.ts";
 export type { Logger } from "./logger.ts";
 export type { AnyMiddleware, Context, Middleware } from "./middleware.ts";

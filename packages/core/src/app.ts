@@ -104,11 +104,11 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
       try {
         response = await runMiddleware(middleware, request, () => dispatch(request));
       } catch (error) {
+        response = toProblemResponse(error);
         // 4xx 是用戶端的問題，不寫 log。
-        if (!(error instanceof HttpError) || error.status >= 500) {
+        if (response.status >= 500) {
           logger.error("請求處理失敗", { error, method: request.method, url: request.url });
         }
-        response = toProblemResponse(error);
       }
       return request.method === "HEAD" ? new Response(null, response) : response;
     },

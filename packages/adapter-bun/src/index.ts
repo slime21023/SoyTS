@@ -15,16 +15,28 @@ function closeIfBodyUnread(request: Request, response: Response): Response {
   });
 }
 
-export function serve(app: App, options: ServeOptions): Server {
-  const server = Bun.serve({
-    port: options.port,
-    fetch: async (request) => closeIfBodyUnread(request, await app.fetch(request)),
-  });
+export function createServer(app: App, options: ServeOptions): Server {
+  let server: ReturnType<typeof Bun.serve> | undefined;
+
   return {
-    url: server.url,
-    stop: async (signal) => {
-      const force = () => void server.stop(true);
-      const stopped = server.stop();
+    get url() {
+      if (!server) throw new Error("服務尚未啟動");
+      return server.url;
+    },
+    async start() {
+      if (server) throw new Error("服務已經啟動");
+      server = Bun.serve({
+        port: options.port,
+        fetch: async (request) => closeIfBodyUnread(request, await app.fetch(request)),
+      });
+    },
+    async stop(signal) {
+      const active = server;
+      if (!active) return;
+      server = undefined;
+
+      const force = () => void active.stop(true);
+      const stopped = active.stop();
       if (signal?.aborted) force();
       else signal?.addEventListener("abort", force, { once: true });
       try {
@@ -35,3 +47,5 @@ export function serve(app: App, options: ServeOptions): Server {
     },
   };
 }
+
+export { onShutdownSignal, type ShutdownOptions } from "./shutdown.ts";

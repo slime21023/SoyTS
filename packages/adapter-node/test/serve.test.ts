@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { serve } from "../src/index.ts";
+import { createServer } from "../src/index.ts";
 
 test("把請求交給 app 並回傳結果", async () => {
-  const server = await serve(
+  const server = createServer(
     {
       fetch: async (request) =>
         new Response(await request.text(), {
@@ -16,6 +16,7 @@ test("把請求交給 app 並回傳結果", async () => {
     },
     { port: 0 },
   );
+  await server.start();
   try {
     const response = await fetch(server.url, { method: "POST", body: "soy" });
     assert.equal(response.status, 201);
@@ -28,7 +29,7 @@ test("把請求交給 app 並回傳結果", async () => {
 
 test("關閉逾時會中斷卡住的請求", async () => {
   const started = Promise.withResolvers<void>();
-  const server = await serve(
+  const server = createServer(
     {
       fetch: () => {
         started.resolve();
@@ -37,6 +38,7 @@ test("關閉逾時會中斷卡住的請求", async () => {
     },
     { port: 0 },
   );
+  await server.start();
   const pending = fetch(server.url).then(
     () => "responded",
     () => "aborted",

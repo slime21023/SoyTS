@@ -1,4 +1,4 @@
-import { HttpError } from "./errors.ts";
+import { HttpError, ValidationError, type ValidationIssue } from "./errors.ts";
 import type { Middleware } from "./middleware.ts";
 import type { InferOutput, SchemaIssue, StandardSchemaV1 } from "./standard-schema.ts";
 
@@ -9,17 +9,14 @@ export interface ValidateBodyOptions {
   maxBytes?: number;
 }
 
-/** 用 schema 驗證一個值。失敗時丟出 422 的 HttpError。 */
+/** 用 schema 驗證一個值。失敗時丟出 ValidationError。 */
 export async function validate<S extends StandardSchemaV1>(
   schema: S,
   value: unknown,
 ): Promise<InferOutput<S>> {
   const result = await schema["~standard"].validate(value);
   if (result.issues === undefined) return result.value as InferOutput<S>;
-  throw new HttpError(422, {
-    detail: "資料不符合格式",
-    extensions: { errors: result.issues.map(describe) },
-  });
+  throw new ValidationError(result.issues.map(describe));
 }
 
 /** 讀取並驗證 JSON body，以 context.body 交給 handler。 */
@@ -49,7 +46,7 @@ export function validateQuery<S extends StandardSchemaV1>(
   };
 }
 
-function describe({ message, path = [] }: SchemaIssue) {
+function describe({ message, path = [] }: SchemaIssue): ValidationIssue {
   return {
     message,
     path: path.map((segment) => {

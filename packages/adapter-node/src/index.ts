@@ -1,4 +1,9 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  createServer as createHttpServer,
+  type Server as HttpServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -42,8 +47,10 @@ function discardBody(incoming: IncomingMessage): void {
   incoming.resume();
 }
 
-export async function serve(app: App, options: ServeOptions): Promise<Server> {
-  const server = createServer(async (incoming, outgoing) => {
+export function createServer(app: App, options: ServeOptions): Server {
+  let active: { server: HttpServer; url: URL } | undefined;
+
+  async function handle(incoming: IncomingMessage, outgoing: ServerResponse) {
     try {
       await send(await app.fetch(toRequest(incoming)), outgoing);
     } catch (error) {
@@ -53,15 +60,28 @@ export async function serve(app: App, options: ServeOptions): Promise<Server> {
     } finally {
       discardBody(incoming);
     }
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port, resolve);
-  });
-  const { port } = server.address() as AddressInfo;
+  }
+
   return {
-    url: new URL(`http://localhost:${port}/`),
-    stop: async (signal) => {
+    get url() {
+      if (!active) throw new Error("服務尚未啟動");
+      return active.url;
+    },
+    async start() {
+      if (active) throw new Error("服務已經啟動");
+      const server = createHttpServer(handle);
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(options.port, resolve);
+      });
+      const { port } = server.address() as AddressInfo;
+      active = { server, url: new URL(`http://localhost:${port}/`) };
+    },
+    async stop(signal) {
+      if (!active) return;
+      const { server } = active;
+      active = undefined;
+
       const force = () => server.closeAllConnections();
       const stopped = new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
@@ -76,3 +96,5 @@ export async function serve(app: App, options: ServeOptions): Promise<Server> {
     },
   };
 }
+
+export { onShutdownSignal, type ShutdownOptions } from "./shutdown.ts";

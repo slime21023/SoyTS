@@ -40,6 +40,14 @@
 - 寫法是 `route(method, path, { middleware }, handler)`。middleware 排在 handler 前面，型別才推導得出來。
 - body 大小上限只套用在 `validateBody`。handler 自己讀 `request` 時不受限。
 
+## 設定與啟動
+
+- 設定是一般物件，啟動時用 `validate(schema, process.env)` 驗證一次。`core` 不讀環境變數。
+- `validate` 失敗丟出 `ValidationError`。訊息只列欄位名稱，原因在 `error.issues`。在請求裡丟出時轉成 422，所以驗證伺服器自己的資料（例如上游回應）要接住它。
+- AOT 執行檔不會自動讀 `.env`，要提供真正的環境變數。
+- `app.ts` 只組裝，不碰特定平台。`main.ts` 選 adapter，用 `createServer` 建立服務，和其他元件一起交給 `startAll`。
+- `onShutdownSignal` 由 adapter 提供。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
+
 ## 定時任務
 
 - `core` 的 `createScheduler` 回傳 `Lifecycle`，在目前的程序裡執行 job。時間由 `croner` 計算，各運行時行為一致。

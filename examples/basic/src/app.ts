@@ -1,13 +1,43 @@
-import { createApp, route } from "@soyts/core";
+import { createApp, createScheduler, type Job, type Lifecycle, route } from "@soyts/core";
+import type { Config } from "./config.ts";
 
-export interface Greeter {
-  greet(name: string): string;
+/** app 需要的能力用 interface 描述，實作可以替換。 */
+export interface VisitCounter extends Lifecycle {
+  next(name: string): number;
+  reset(): void;
 }
 
-export const createExampleApp = (greeter: Greeter) =>
-  createApp({
+function createMemoryCounter(): VisitCounter {
+  const visits = new Map<string, number>();
+  return {
+    next(name) {
+      const count = (visits.get(name) ?? 0) + 1;
+      visits.set(name, count);
+      return count;
+    },
+    reset: () => visits.clear(),
+    stop: async () => visits.clear(),
+  };
+}
+
+const resetDaily = (counter: VisitCounter): Job => ({
+  name: "每日歸零",
+  cron: "@daily",
+  run: async () => counter.reset(),
+});
+
+/** 在這裡組裝 app。不碰特定平台，所以換運行時不必改。 */
+export function assemble(config: Config) {
+  const counter = createMemoryCounter();
+  const app = createApp({
     routes: [
       route("GET", "/", () => new Response("hello from SoyTS")),
-      route("GET", "/hello/:name", (_request, { name }) => new Response(greeter.greet(name))),
+      route("GET", "/hello/:name", (_request, { name }) => {
+        return new Response(`${config.GREETING}, ${name} (${counter.next(name)})`);
+      }),
     ],
   });
+  // 依啟動順序排列，關閉時反向。
+  const parts: Lifecycle[] = [counter, createScheduler([resetDaily(counter)])];
+  return { app, parts };
+}

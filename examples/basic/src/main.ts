@@ -1,10 +1,14 @@
-import { serve } from "@soyts/adapter-bun";
-import { createExampleApp } from "./app.ts";
+import { createServer, onShutdownSignal } from "@soyts/adapter-bun";
+import { startAll, validate } from "@soyts/core";
+import { assemble } from "./app.ts";
+import { ConfigSchema } from "./config.ts";
 
-const app = createExampleApp({ greet: (name) => `hello, ${name}` });
-const server = serve(app, { port: Number(process.env.PORT ?? 3000) });
+const config = await validate(ConfigSchema, process.env);
+const { app, parts } = assemble(config);
+
+const server = createServer(app, { port: config.PORT });
+// 服務放最後：相依的元件都好了才接請求，關閉時最先停。
+const running = await startAll([...parts, server], AbortSignal.timeout(30_000));
 console.log(server.url.href);
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => void server.stop(AbortSignal.timeout(10_000)));
-}
+onShutdownSignal((signal) => running.stop(signal));

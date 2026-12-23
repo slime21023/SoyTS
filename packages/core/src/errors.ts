@@ -28,6 +28,25 @@ const titles: Record<number, string> = {
   504: "Gateway Timeout",
 };
 
+export interface ValidationIssue {
+  message: string;
+  path: (string | number)[];
+}
+
+/** 資料不符合 schema。在請求裡丟出時轉成 422。 */
+export class ValidationError extends Error {
+  override readonly name = "ValidationError";
+  declare readonly issues: readonly ValidationIssue[];
+
+  constructor(issues: readonly ValidationIssue[]) {
+    const fields = [...new Set(issues.map(({ path }) => path.join(".") || "(整筆資料)"))];
+    // 訊息只列欄位名稱。函式庫的說明可能帶有收到的值，例如設定裡的密碼。
+    super(`資料不符合格式：${fields.join("、")}`);
+    // 不可列舉，未捕捉的例外印出時才不會把內容一起印出來。
+    Object.defineProperty(this, "issues", { value: issues });
+  }
+}
+
 export class HttpError extends Error {
   override readonly name = "HttpError";
   readonly status: number;
@@ -51,10 +70,10 @@ export class HttpError extends Error {
 
 /**
  * 轉成 RFC 9457 的 problem+json 回應。
- * 不是 HttpError 的值一律當成 500，不帶任何細節。
+ * HttpError 與 ValidationError 以外的值一律當成 500，不帶任何細節。
  */
 export function toProblemResponse(error: unknown): Response {
-  const problem = error instanceof HttpError ? error : new HttpError(500);
+  const problem = toHttpError(error);
   const headers = new Headers(problem.headers);
   headers.set("content-type", "application/problem+json");
   const body = {
@@ -65,4 +84,15 @@ export function toProblemResponse(error: unknown): Response {
     detail: problem.detail,
   };
   return new Response(JSON.stringify(body), { status: problem.status, headers });
+}
+
+function toHttpError(error: unknown): HttpError {
+  if (error instanceof HttpError) return error;
+  if (error instanceof ValidationError) {
+    return new HttpError(422, {
+      detail: "資料不符合格式",
+      extensions: { errors: error.issues },
+    });
+  }
+  return new HttpError(500);
 }
