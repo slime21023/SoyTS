@@ -1,4 +1,10 @@
-import type { App, ServeOptions, Server } from "@soyts/core";
+import {
+  type App,
+  HttpError,
+  type ServeOptions,
+  type Server,
+  toProblemResponse,
+} from "@soyts/core";
 
 /**
  * body 沒讀完時，Bun 會一直占著連線，server.stop() 也就等不到結束。
@@ -15,6 +21,15 @@ function closeIfBodyUnread(request: Request, response: Response): Response {
   });
 }
 
+// 主機名稱或 [IPv6]，可以帶 port。其他字元可能改變組出來的網址路徑。
+const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
+
+/** Host 不合法時，Bun 給的 request.url 不是完整網址。 */
+function isValid(request: Request): boolean {
+  const host = request.headers.get("host");
+  return (host === null || validHost.test(host)) && URL.canParse(request.url);
+}
+
 export function createServer(app: App, options: ServeOptions): Server {
   let server: ReturnType<typeof Bun.serve> | undefined;
 
@@ -27,7 +42,12 @@ export function createServer(app: App, options: ServeOptions): Server {
       if (server) throw new Error("服務已經啟動");
       server = Bun.serve({
         port: options.port,
-        fetch: async (request) => closeIfBodyUnread(request, await app.fetch(request)),
+        fetch: async (request) => {
+          const response = isValid(request)
+            ? await app.fetch(request)
+            : toProblemResponse(new HttpError(400));
+          return closeIfBodyUnread(request, response);
+        },
       });
     },
     async stop(signal) {

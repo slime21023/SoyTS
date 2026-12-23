@@ -7,15 +7,35 @@ import {
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { App, ServeOptions, Server } from "@soyts/core";
+import {
+  type App,
+  HttpError,
+  type ServeOptions,
+  type Server,
+  toProblemResponse,
+} from "@soyts/core";
 
-function toRequest(incoming: IncomingMessage): Request {
+// 主機名稱或 [IPv6]，可以帶 port。其他字元可能改變組出來的網址路徑。
+const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
+
+/**
+ * 組出請求的完整網址。Host 或請求路徑不可信任時回傳 undefined。
+ * 反斜線會被 URL 當成斜線，代理伺服器不一定這樣解讀，所以拒絕。
+ */
+function requestUrl(incoming: IncomingMessage): string | undefined {
+  const host = incoming.headers.host ?? "localhost";
+  const target = incoming.url ?? "/";
+  if (!validHost.test(host) || !target.startsWith("/") || target.includes("\\")) return undefined;
+  const url = `http://${host}${target}`;
+  return URL.canParse(url) ? url : undefined;
+}
+
+function toRequest(incoming: IncomingMessage, url: string): Request {
   const headers = new Headers();
   for (const [name, values] of Object.entries(incoming.headersDistinct)) {
     for (const value of values ?? []) headers.append(name, value);
   }
   const method = incoming.method ?? "GET";
-  const url = `http://${incoming.headers.host ?? "localhost"}${incoming.url ?? "/"}`;
   const init: RequestInit & { duplex?: "half" } = { method, headers };
   if (method !== "GET" && method !== "HEAD") {
     init.body = Readable.toWeb(incoming) as ReadableStream;
@@ -52,7 +72,12 @@ export function createServer(app: App, options: ServeOptions): Server {
 
   async function handle(incoming: IncomingMessage, outgoing: ServerResponse) {
     try {
-      await send(await app.fetch(toRequest(incoming)), outgoing);
+      const url = requestUrl(incoming);
+      const response =
+        url === undefined
+          ? toProblemResponse(new HttpError(400))
+          : await app.fetch(toRequest(incoming, url));
+      await send(response, outgoing);
     } catch (error) {
       console.error(error);
       if (outgoing.headersSent) outgoing.destroy();
