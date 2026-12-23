@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "soyts dev src/main.ts",
     "build": "soyts build src/main.ts --outfile dist/basic",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test"

@@ -1,7 +1,12 @@
 import { rm } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { dev } from "./dev.ts";
 
-const usage = "用法：soyts build <entry> [--outfile <path>]";
+const usage = `用法：
+  soyts build <entry> [--outfile <path>]   編成 AOT 執行檔，預設輸出 dist/app
+  soyts dev <entry>                        型別檢查後執行，存檔就重啟
+  soyts --help
+  soyts --version`;
 
 // Bun 只給警告，但執行檔會少掉要動態載入的程式碼，所以視為錯誤。
 // TS100064：import() 或 require() 的路徑不是常數。
@@ -9,20 +14,44 @@ const usage = "用法：soyts build <entry> [--outfile <path>]";
 const fatalWarnings = ["TS100064", "TS100082"];
 
 export interface BuildCommand {
+  name: "build";
   entry: string;
   outfile: string;
 }
 
+export type Command =
+  BuildCommand | { name: "dev"; entry: string } | { name: "help" } | { name: "version" };
+
 /** 解析命令列參數。指令格式不對時回傳 undefined。 */
-export function parseBuildCommand(argv: string[]): BuildCommand | undefined {
-  const { values, positionals } = parseArgs({
+export function parseCommand(argv: string[]): Command | undefined {
+  let parsed: ReturnType<typeof readArgs>;
+  try {
+    parsed = readArgs(argv);
+  } catch {
+    // 不認識的選項，或選項缺少值。
+    return undefined;
+  }
+  const { values, positionals } = parsed;
+  if (values.help) return { name: "help" };
+  if (values.version) return { name: "version" };
+
+  const [name, entry, ...rest] = positionals;
+  if (entry === undefined || rest.length > 0) return undefined;
+  if (name === "build") return { name, entry, outfile: values.outfile ?? "dist/app" };
+  if (name === "dev" && values.outfile === undefined) return { name, entry };
+  return undefined;
+}
+
+function readArgs(argv: string[]) {
+  return parseArgs({
     args: argv,
-    options: { outfile: { type: "string", default: "dist/app" } },
+    options: {
+      outfile: { type: "string" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
+    },
     allowPositionals: true,
   });
-  const [command, entry, ...rest] = positionals;
-  if (command !== "build" || entry === undefined || rest.length > 0) return undefined;
-  return { entry, outfile: values.outfile };
 }
 
 async function build({ entry, outfile }: BuildCommand): Promise<number> {
@@ -48,10 +77,22 @@ async function build({ entry, outfile }: BuildCommand): Promise<number> {
 }
 
 export async function main(argv: string[]): Promise<number> {
-  const command = parseBuildCommand(argv);
-  if (command === undefined) {
-    console.error(usage);
-    return 1;
+  const command = parseCommand(argv);
+  switch (command?.name) {
+    case "build":
+      return await build(command);
+    case "dev":
+      return await dev(command.entry);
+    case "help":
+      console.log(usage);
+      return 0;
+    case "version": {
+      const manifest = await Bun.file(new URL("../package.json", import.meta.url)).json();
+      console.log((manifest as { version: string }).version);
+      return 0;
+    }
+    default:
+      console.error(usage);
+      return 1;
   }
-  return await build(command);
 }

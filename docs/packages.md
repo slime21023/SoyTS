@@ -8,7 +8,7 @@
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
 | `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
-| `@soyts/cli`          | 建置指令（`soyts build`）                 | Bun              | 無                         |
+| `@soyts/cli`          | 開發與建置指令（`soyts`）          | Bun              | 無                         |
 | `examples/basic`      | 組裝範例，兼作執行檔的整合測試            |                  | 全部                       |
 
 ## 規則
@@ -95,6 +95,26 @@
 
 - `bun run check`：Biome 禁止 `core` 匯入 Node.js 模組，`scripts/check-boundaries.ts` 檢查相依方向。
 - `bun run typecheck`：`core` 以 `types: []` 編譯，用到 `Bun` 或 `process` 會失敗。
+
+## `soyts` 指令
+
+```
+soyts build <entry> [--outfile <path>]
+soyts dev <entry>
+soyts --help | --version
+```
+
+`dev` 是 `bun --watch --check` 的包裝：
+
+- 存檔時舊程序先收到 `SIGTERM`，走平順關閉後才啟動新的。
+- 型別錯誤時服務不會執行，修好後自動啟動。
+- 只支援 Bun。Node 進入點用 `node --watch`。
+- **`dev` 會讀 `.env`，AOT 執行檔不會。**
+- 動態載入的問題要到 `build` 才會擋下。
+
+`build` 沒有 `--target`：AOT 不能跨平台編譯，Linux 執行檔要在 Linux 上建置。
+
+不包裝 `bun test` 與 `bun check`，直接使用。
 
 ## `soyts build` 的限制
 

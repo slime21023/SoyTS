@@ -6,3 +6,4 @@ coverage/
 *.tsbuildinfo
 *.bun-build
 .env
+.dev-test/
