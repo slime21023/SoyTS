@@ -29,3 +29,10 @@
 
 - `bun run check`：Biome 禁止 `core` 匯入 Node.js 模組，`scripts/check-boundaries.ts` 檢查相依方向。
 - `bun run typecheck`：`core` 以 `types: []` 編譯，用到 `Bun` 或 `process` 會失敗。
+
+## `soyts build` 的限制
+
+執行檔不可在執行期動態載入程式碼。遇到下列情況時 Bun 只給警告，`soyts build` 把它們視為錯誤，並刪掉已寫出的執行檔。相依套件裡的程式碼也適用。
+
+- `TS100064`：`import()` 或 `require()` 的路徑不是常數。
+- `TS100082`：建置期無法判斷 `new Worker()` 從哪個檔案啟動。
