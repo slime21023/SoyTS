@@ -1,0 +1,19 @@
+import { getRequestId, requestIdHeader } from "./request-id.ts";
+
+/**
+ * 在回應加上每個回應都要有的 header。
+ * 複製一份，因為 handler 可能重複使用同一個 Response。
+ */
+export function withDefaultHeaders(request: Request, response: Response): Response {
+  // 1xx（例如 Workers 的 WebSocket 升級）無法用建構子複製。
+  if (response.status < 200) return response;
+  const headers = new Headers(response.headers);
+  headers.set(requestIdHeader, getRequestId(request));
+  // 不讓瀏覽器猜測內容類型。handler 有自己設定就保留。
+  if (!headers.has("x-content-type-options")) headers.set("x-content-type-options", "nosniff");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}

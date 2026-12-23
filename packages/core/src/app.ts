@@ -1,9 +1,18 @@
 import { addRoute, compareRoutes, createRouter, findRoute, type InferRouteParams } from "rou3";
 import { HttpError, toProblemResponse } from "./errors.ts";
+import {
+  assertLimits,
+  bodyTooLarge,
+  defaultLimits,
+  type Limits,
+  limitRequest,
+  until,
+} from "./limits.ts";
 import type { Logger } from "./logger.ts";
 import { type AnyMiddleware, type Context, type Middleware, runMiddleware } from "./middleware.ts";
-import { getRequestId, withRequestId } from "./request-id.ts";
+import { getRequestId } from "./request-id.ts";
 import { matchedRoutes } from "./request-log.ts";
+import { withDefaultHeaders } from "./response-headers.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
@@ -25,14 +34,16 @@ export interface Route {
   path: string;
   handler: Handler;
   middleware: readonly AnyMiddleware[];
+  limits: Partial<Limits>;
 }
 
-export interface RouteOptions<M extends readonly AnyMiddleware[] = readonly AnyMiddleware[]> {
+export interface RouteOptions<M extends readonly AnyMiddleware[] = readonly AnyMiddleware[]>
+  extends Partial<Limits> {
   /** 只包住這條路由，在全域 middleware 之後、handler 之前依陣列順序執行。 */
   middleware?: M;
 }
 
-export interface AppOptions {
+export interface AppOptions extends Partial<Limits> {
   routes: readonly Route[];
   /**
    * 依陣列順序由外往內包住每個請求，包含找不到路由的請求。
@@ -60,10 +71,19 @@ export function route<const Path extends string, const M extends readonly AnyMid
 export function route(method: Method, path: string, second: unknown, third?: unknown): Route {
   const handler = (third ?? second) as Handler;
   const options = third === undefined ? {} : (second as RouteOptions);
-  return { method, path, handler, middleware: options.middleware ?? [] };
+  const { middleware = [], ...limits } = options;
+  return { method, path, handler, middleware, limits };
 }
 
-export function createApp({ routes, middleware = [], logger = console }: AppOptions): App {
+export function createApp({
+  routes,
+  middleware = [],
+  logger = console,
+  maxBodyBytes = defaultLimits.maxBodyBytes,
+  timeoutMs = defaultLimits.timeoutMs,
+}: AppOptions): App {
+  const appLimits: Limits = { maxBodyBytes, timeoutMs };
+  assertLimits(appLimits);
   const router = createRouter<Route>();
   for (const [index, item] of routes.entries()) {
     const { method, path } = item;
@@ -71,6 +91,7 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
       .slice(0, index)
       .find((other) => other.method === method && compareRoutes(other.path, path) === "equal");
     if (duplicate) throw new Error(`路由重複：${method} ${duplicate.path} 與 ${path}`);
+    assertLimits({ ...appLimits, ...item.limits });
     addRoute(router, method, path, item);
   }
   const methods = [...new Set(routes.map((item) => item.method))];
@@ -79,14 +100,20 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
     findRoute(router, method, path) ??
     (method === "HEAD" ? findRoute(router, "GET", path) : undefined);
 
-  async function dispatch(request: Request): Promise<Response> {
-    const { pathname } = new URL(request.url);
-    const found = match(request.method, pathname);
+  async function dispatch(
+    request: Request,
+    pathname: string,
+    found: ReturnType<typeof match>,
+    limits: Limits,
+  ): Promise<Response> {
     if (found) {
-      matchedRoutes.set(request, found.data.path);
       const params = decodeParams(found.params ?? {});
       if (params === undefined) {
         return toProblemResponse(new HttpError(400, { detail: "路徑的編碼格式錯誤" }));
+      }
+      // 宣告的長度已經超過就不必等 handler 去讀。
+      if (Number(request.headers.get("content-length") ?? 0) > limits.maxBodyBytes) {
+        throw bodyTooLarge(limits.maxBodyBytes);
       }
       const { handler, middleware } = found.data;
       return await runMiddleware(
@@ -102,10 +129,26 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
   }
 
   return {
-    async fetch(request) {
+    async fetch(original) {
+      const { pathname } = new URL(original.url);
+      // 全域 middleware 之前就要比對路由，才知道套用哪一組限制。
+      const found = match(original.method, pathname);
+      const limits = { ...appLimits, ...found?.data.limits };
+      const { request, deadline, clear } = limitRequest(original, limits);
+      if (found) matchedRoutes.set(request, found.data.path);
+
       let response: Response;
       try {
-        response = await runMiddleware(middleware, request, () => dispatch(request));
+        // 內層讓全域 middleware（例如請求 log）拿得到逾時錯誤。
+        // 外層處理全域 middleware 自己卡住的情況。
+        response = await until(
+          () =>
+            runMiddleware(middleware, request, () =>
+              until(() => dispatch(request, pathname, found, limits), deadline),
+            ),
+          deadline,
+          { yieldFirst: true },
+        );
       } catch (error) {
         response = toProblemResponse(error);
         // 4xx 是用戶端的問題，不寫 log。
@@ -115,11 +158,13 @@ export function createApp({ routes, middleware = [], logger = console }: AppOpti
             error,
             requestId: getRequestId(request),
             method: request.method,
-            path: new URL(request.url).pathname,
+            path: pathname,
           });
         }
+      } finally {
+        clear();
       }
-      response = withRequestId(request, response);
+      response = withDefaultHeaders(request, response);
       return request.method === "HEAD" ? new Response(null, response) : response;
     },
   };

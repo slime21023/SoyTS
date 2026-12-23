@@ -30,13 +30,13 @@ function requestUrl(incoming: IncomingMessage): string | undefined {
   return URL.canParse(url) ? url : undefined;
 }
 
-function toRequest(incoming: IncomingMessage, url: string): Request {
+function toRequest(incoming: IncomingMessage, url: string, signal: AbortSignal): Request {
   const headers = new Headers();
   for (const [name, values] of Object.entries(incoming.headersDistinct)) {
     for (const value of values ?? []) headers.append(name, value);
   }
   const method = incoming.method ?? "GET";
-  const init: RequestInit & { duplex?: "half" } = { method, headers };
+  const init: RequestInit & { duplex?: "half" } = { method, headers, signal };
   if (method !== "GET" && method !== "HEAD") {
     init.body = Readable.toWeb(incoming) as ReadableStream;
     init.duplex = "half";
@@ -71,14 +71,20 @@ export function createServer(app: App, options: ServeOptions): Server {
   let active: { server: HttpServer; url: URL } | undefined;
 
   async function handle(incoming: IncomingMessage, outgoing: ServerResponse) {
+    // 回應還沒送完連線就關閉，代表用戶端中斷了。
+    const disconnected = new AbortController();
+    outgoing.once("close", () => {
+      if (!outgoing.writableFinished) disconnected.abort();
+    });
     try {
       const url = requestUrl(incoming);
       const response =
         url === undefined
           ? toProblemResponse(new HttpError(400))
-          : await app.fetch(toRequest(incoming, url));
+          : await app.fetch(toRequest(incoming, url, disconnected.signal));
       await send(response, outgoing);
     } catch (error) {
+      if (disconnected.signal.aborted) return;
       console.error(error);
       if (outgoing.headersSent) outgoing.destroy();
       else outgoing.writeHead(500).end();

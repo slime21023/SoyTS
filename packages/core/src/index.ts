@@ -17,6 +17,7 @@ export {
   type ValidationIssue,
 } from "./errors.ts";
 export { type Lifecycle, startAll } from "./lifecycle.ts";
+export { defaultLimits, type Limits } from "./limits.ts";
 export { createJsonLogger, type JsonLoggerOptions, type Logger } from "./logger.ts";
 export type { AnyMiddleware, Context, Middleware } from "./middleware.ts";
 export { getRequestId } from "./request-id.ts";
@@ -29,4 +30,4 @@ export type {
   SchemaResult,
   StandardSchemaV1,
 } from "./standard-schema.ts";
-export { type ValidateBodyOptions, validate, validateBody, validateQuery } from "./validation.ts";
+export { validate, validateBody, validateQuery } from "./validation.ts";

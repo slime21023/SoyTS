@@ -42,7 +42,8 @@ const app = createApp({
       "POST",
       "/users",
       {
-        middleware: [validateBody(userSchema, { maxBytes: 32 })],
+        maxBodyBytes: 32,
+        middleware: [validateBody(userSchema)],
       },
       (_request, _params, { body }) => new Response(body.name),
     ),

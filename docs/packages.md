@@ -38,7 +38,6 @@
 - middleware 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
 - 驗證接受任何 Standard Schema 工具。body 與 query 用 `validateBody`、`validateQuery`，路徑參數在 handler 裡用 `validate`。
 - 寫法是 `route(method, path, { middleware }, handler)`。middleware 排在 handler 前面，型別才推導得出來。
-- body 大小上限只套用在 `validateBody`。handler 自己讀 `request` 時不受限。
 
 ## 設定與啟動
 
@@ -54,6 +53,15 @@
 - 請求 log 要掛上 `requestLog()` 才有。記路徑和路由樣式，不記 query string、header 和 body。
 - `createJsonLogger()` 每筆輸出一行 JSON。預設的 logger 是 `console`。
 - 深層的程式要帶請求 ID 時，由 handler 往下傳。`core` 不使用 `AsyncLocalStorage`。
+
+## 安全預設
+
+- 每個請求的 body 上限 1 MiB，超過回 413。路由 middleware 與 handler 要在 30 秒內回應，否則回 503。用 `createApp` 或個別路由的 `maxBodyBytes`、`timeoutMs` 調整。
+- 逾時只中止 `request.signal`，沒有使用它的程式仍會跑完。開始回應之後不計時。
+- 回應預設帶 `X-Content-Type-Options: nosniff`。
+- adapter 拒絕不合法的 `Host`。
+- Bun 的串流回應超過 10 秒沒有資料會被斷線，長連線要定期送資料。
+- 放在 TLS 代理後面時 `request.url` 是 `http`。`X-Forwarded-*` 目前不處理。
 
 ## 定時任務
 

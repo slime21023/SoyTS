@@ -11,7 +11,8 @@ const app = createApp({
       "POST",
       "/",
       {
-        middleware: [validateBody(anything, { maxBytes: 1024 })],
+        maxBodyBytes: 1024,
+        middleware: [validateBody(anything)],
       },
       () => new Response(),
     ),

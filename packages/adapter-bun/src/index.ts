@@ -30,6 +30,9 @@ function isValid(request: Request): boolean {
   return (host === null || validHost.test(host)) && URL.canParse(request.url);
 }
 
+// 連線閒置超過這個秒數就關閉。
+const idleSeconds = 10;
+
 export function createServer(app: App, options: ServeOptions): Server {
   let server: ReturnType<typeof Bun.serve> | undefined;
 
@@ -42,11 +45,19 @@ export function createServer(app: App, options: ServeOptions): Server {
       if (server) throw new Error("服務已經啟動");
       server = Bun.serve({
         port: options.port,
-        fetch: async (request) => {
-          const response = isValid(request)
-            ? await app.fetch(request)
-            : toProblemResponse(new HttpError(400));
-          return closeIfBodyUnread(request, response);
+        idleTimeout: idleSeconds,
+        fetch: async (request, self) => {
+          // 否則執行超過閒置秒數的 handler 會被直接斷線。時限由 app 控制。
+          self.timeout(request, 0);
+          try {
+            const response = isValid(request)
+              ? await app.fetch(request)
+              : toProblemResponse(new HttpError(400));
+            return closeIfBodyUnread(request, response);
+          } finally {
+            // 一定要改回來，否則回應完的閒置連線永遠不會關閉。
+            self.timeout(request, idleSeconds);
+          }
         },
       });
     },
