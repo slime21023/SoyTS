@@ -1,12 +1,4 @@
-import {
-  createApp,
-  createScheduler,
-  type Job,
-  type Lifecycle,
-  type Logger,
-  requestLog,
-  routes,
-} from "@soyts/core";
+import { createApp, type Job, type Lifecycle, type Logger, requestLog, routes } from "@soyts/core";
 import type { Config } from "./config.ts";
 
 /** app 需要的能力用 interface 描述，實作可以替換。 */
@@ -52,7 +44,5 @@ export function assemble(config: Config, logger: Logger) {
     { logger },
   );
   // 依啟動順序排列，關閉時反向。
-  const parts: Lifecycle[] = [counter];
-  if (config.RUN_JOBS) parts.push(createScheduler([dailyReport(logger)], { logger }));
-  return { app, parts };
+  return { app, parts: [counter], jobs: config.RUN_JOBS ? [dailyReport(logger)] : [] };
 }

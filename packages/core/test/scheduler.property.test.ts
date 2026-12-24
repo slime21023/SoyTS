@@ -1,7 +1,7 @@
 import { afterEach, jest, test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import { createScheduler } from "../src/index.ts";
+import { createScheduler } from "../src/scheduler.ts";
 
 const RUNS = Number(process.env.RUNS ?? 1000);
 const minute = 60_000;

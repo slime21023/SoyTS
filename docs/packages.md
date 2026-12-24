@@ -48,7 +48,12 @@
 export const myService = (async ({ env, logger }) => {
   const config = await validate(ConfigSchema, env);
   const db = createDatabase(config.DATABASE_URL);
-  return { app: createMyApp({ db, logger }), port: config.PORT, parts: [db] };
+  return {
+    app: createMyApp({ db, logger }),
+    port: config.PORT,
+    parts: [db],
+    jobs: config.RUN_JOBS ? [purgeExpired(db, logger)] : [],
+  };
 }) satisfies DefineService;
 
 // main.ts
@@ -56,7 +61,7 @@ import { run } from "@soyts/adapter-bun";
 await run(myService, { logger: createJsonLogger() });
 ```
 
-- `parts` 依啟動順序排列，關閉時反向。HTTP 服務自動排在最後。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
+- `parts` 依啟動順序排列，關閉時反向。HTTP 服務和定時任務自動排在最後。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
 - 這個函式只建立物件，連線放在元件的 `start`。`startTimeoutMs`（預設 30 秒）不包含函式本身的時間。
 - 啟動失敗時寫一筆 log，以代碼 1 結束。啟動到一半收到訊號時，中止啟動並關閉已啟動的元件，不等 `shutdownDelayMs`。關閉期間再收到訊號就立刻結束。
 - 不影響服務的元件（例如送出監控資料）用 `bestEffortStop(part, { name, logger })` 包住：最多等 3 秒，關閉失敗只記警告。
@@ -76,7 +81,7 @@ await run(myService, { logger: createJsonLogger() });
 
 ```ts
 group("/", [telemetry(), requestLog({ logger })], site)
-createScheduler([observed(cleanup)], { logger })
+return { app, port, jobs: [observed(cleanup)] };
 ```
 
 | | span | 指標（秒） |
@@ -125,10 +130,12 @@ createScheduler([observed(cleanup)], { logger })
 
 ## 定時任務
 
-- `core` 的 `createScheduler` 回傳 `Lifecycle`，在目前的程序裡執行 job。時間由 `croner` 計算，各運行時行為一致。
-- cron 是 5 個欄位或 `@daily` 這類別名，時區預設 UTC。寫錯的設定在建立時就丟錯誤。
-- 不重疊執行、不補跑、失敗不重試。關閉時等執行中的 job，逾時才中止 `signal`。
-- 放進 `parts` 時排在資料庫等相依元件之後，關閉時才會先停。
+- `Job` 是一般物件，放進 `Service` 的 `jobs`，由 `run` 在目前的程序裡執行。時間由 `croner` 計算，各運行時行為一致。
+- cron 是 5 個欄位或 `@daily` 這類別名，時區預設 UTC。寫錯的設定和重複的名稱在啟動任何元件之前就報錯。
+- 不重疊執行、不補跑、失敗不重試。失敗寫進 log。
+- 開始服務後才排程。收到關閉訊號就不再觸發，包含 `shutdownDelayMs` 期間。
+- 關閉時等執行中的 job。`shutdownTimeoutMs` 用掉四分之三時中止它的 `signal`，剩下的時間用來收尾和關閉 `parts`。不理會 `signal` 的 job 會用完期限，程序以代碼 1 結束。
+- 測試時直接呼叫 `job.run(signal)`，用 `service.jobs` 確認啟用了哪些。要檢查 cron 寫法，用 `@soyts/core/host` 的 `createScheduler(service.jobs)`，寫錯會丟錯誤。
 - **多個程序或機器會各自執行同一個 job。** 要只執行一次，由部署方式控制（只讓一個實例啟用排程器），或由 job 自己取鎖。
 - Workers 沒有常駐程序，在平台的 cron 觸發裡直接呼叫 `job.run`。
 

@@ -30,7 +30,7 @@ export {
   type Routes,
   routes,
 } from "./routes.ts";
-export { createScheduler, type Job, type SchedulerOptions } from "./scheduler.ts";
+export type { Job } from "./scheduler.ts";
 export type { ServeOptions, Server } from "./server.ts";
 export type {
   InferOutput,
