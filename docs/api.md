@@ -1,40 +1,58 @@
 # 路由與步驟
 
+路由先宣告成物件，再交給 `createApp` 組裝。
+
 ## 一個例子
 
 ```ts
-export const createOrdersApp = (db: Database) =>
-  createApp((app) => {
-    app.scope("/", [requestLog()], (site) => {
-      site.get("/health", () => new Response("ok"));
+// orders.ts：宣告
+const { get, post } = routes<SignedIn>();
 
-      site.scope("/orders", [requireUser(db)], (orders) => {
-        orders.get("/", async (c) => Response.json(await db.ordersOf(c.user.id)));
-        orders.post("/", [body(NewOrder), transaction(db)], async (c) => {
-          return Response.json(await c.tx.insert(c.user.id, c.body), { status: 201 });
-        });
-        orders.get("/:id", [loadOrder(db)], (c) => Response.json(c.order));
-      });
-    });
-  });
+export function orderRoutes(db: Database) {
+  const loadOrder = loadOrderFrom(db);
+  const transaction = transactionOn(db);
+  return {
+    list: get("/").handle(async (c) => Response.json(await db.ordersOf(c.user.id))),
+    create: post("/").body(NewOrder).wrap(transaction).handle(createOrder),
+    show: get("/:id").use(loadOrder).handle((c) => Response.json(c.order)),
+  };
+}
+
+// app.ts：組裝
+const { get, group } = routes();
+
+export const createOrdersApp = (db: Database) =>
+  createApp([
+    group("/", [requestLog()], [
+      get("/health").handle(() => new Response("ok")),
+      group("/orders", [requireUserWith(db)], orderRoutes(db)),
+    ]),
+  ]);
 ```
 
 ## 概念
 
 | 概念 | 用途 |
 |---|---|
-| `createApp(build, options?)` | 建立 app，回傳 `{ fetch }`。選項：`logger`、`maxBodyBytes`、`timeoutMs` |
-| `scope(prefix, steps, build)` | 宣告「這個前綴底下都要經過這些步驟」 |
-| `get`、`post`、`put`、`patch`、`delete`、`on(method)` | 路由：`(path, handler, options?)` 或 `(path, steps, handler, options?)` |
-| guard | 函式：回傳學到的資料，或丟出錯誤拒絕 |
-| `wrap` | 包住後面的步驟和 handler |
+| `routes<C>()` | 取得宣告用的函式：`get`、`post`、`put`、`patch`、`delete`、`on(method)`、`group` |
+| `get(path, options?)` 等 | 開始宣告一條路由。選項：`bypasses`、`maxBodyBytes`、`timeoutMs` |
+| `.body`、`.query`、`.pathParams` | 用 schema 驗證，結果放進 `c` 的同名欄位 |
+| `.use(guard)` | guard 是函式：回傳學到的資料，或丟出錯誤拒絕 |
+| `.wrap(step)` | 包住後面的步驟和 handler |
+| `.handle(handler)` | 寫上 handler，完成宣告。忘了寫會編譯失敗 |
+| `group(prefix, steps, items)` | 宣告「這個前綴底下都要經過這些步驟」 |
+| `createApp(items, options?)` | 組裝成 app，回傳 `{ fetch }`。選項：`logger`、`maxBodyBytes`、`timeoutMs` |
 
-handler 只有一個參數 `c`：`request`、`params`、`signal`、`route`、`requestId`、`clientAddress`，加上前面步驟提供的資料。
+- 步驟由左到右執行，外層 `group` 的步驟最先。
+- handler 只有一個參數 `c`：`request`、`params`、`signal`、`route`、`requestId`、`clientAddress`，加上前面步驟提供的資料。
+- `items` 是陣列或有名字的物件。模組回傳物件時，測試可以直接取出某一條路由。
+- **宣告了卻沒有放進 `createApp` 的路由不會生效，也不會有警告。**
+- 每次呼叫都回傳新的物件，寫到一半的宣告可以共用：`const own = (path) => get(path).use(loadOrder)`。
 
 ## guard
 
 ```ts
-const requireUser = (db: Database) =>
+const requireUserWith = (db: Database) =>
   async function requireUser(c: { request: Request }) {
     const user = await db.userOf(c.request);
     if (!user) throw new HttpError(401);
@@ -45,14 +63,13 @@ const requireUser = (db: Database) =>
 - 回傳純物件會併入 `c`，沒有回傳值表示放行。
 - **拒絕請求一律丟出錯誤**，轉址也是（`new HttpError(302, { headers: { location } })`）。回傳 `Response` 編譯不會過。
 - 參數型別寫出需要什麼，例如 `{ user: User; params: { id: string } }`。順序寫反或缺少前置步驟時編譯失敗。
-- 寫成具名函式並標註參數型別。直接內嵌的匿名函式推導不出型別。
-- handler 是另外宣告的函式時，工廠的結果要先存成常數：`const newOrder = body(NewOrder)`，再寫 `[newOrder]`。
-  直接寫 `[body(NewOrder)]` 只在 handler 內嵌時推導得出來。
+- 共用的 guard 寫成具名函式並標註參數型別。只用一次的可以內嵌：`.use((c) => …)`，型別會自動推導。
+- `group` 的步驟是陣列，內嵌的匿名函式推導不出型別，要用具名函式。
 
 ## wrap
 
 ```ts
-const transaction = (db: Database) =>
+const transactionOn = (db: Database) =>
   wrap<{ tx: Tx }>(async (_c, next) => {
     const tx = await db.begin();
     try {
@@ -71,22 +88,44 @@ const transaction = (db: Database) =>
 - **handler 回傳 4xx 的 `Response` 不算例外**，上例會 commit。表示失敗一律丟出錯誤。
 - 記 log 的 `wrap` 要用 `try` / `catch`，否則記不到丟出來的 401、404。`requestLog` 已經處理。
 
-## scope
+## group
 
-- 別處的路由若可能回應某個 `scope` 前綴底下的路徑，卻沒有它的 guard，建立 app 時丟出 `GuardBypassError`。刻意如此的路由用 `{ bypasses: ["/admin"] }` 標示，例如登入頁。
+- 別處的路由若可能回應某個 `group` 前綴底下的路徑，卻沒有它的 guard，建立 app 時丟出 `GuardBypassError`。刻意如此的路由用 `{ bypasses: ["/admin"] }` 標示，例如登入頁。
 - 稽核只看 guard。**用來保護的步驟要寫成 guard，不要寫成 `wrap`。**
-- 稽核比對的是函式本身。`requireUser(db)` 呼叫兩次是兩個不同的 guard，建立一次再共用。
-- 前綴底下的 404、405 和自動的 `OPTIONS` 也會經過該 `scope` 的步驟。
-- `scope("/", …)` 代表整個網站，放存取記錄這類步驟。
-- 多條路由共用一組步驟時宣告成 `const shared = [a, b] as const`。
+- 稽核比對的是函式本身。`requireUserWith(db)` 呼叫兩次是兩個不同的 guard，建立一次再共用。
+- 前綴底下的 404、405 和自動的 `OPTIONS` 也會經過該 `group` 的步驟。
+- `group("/", …)` 代表整個網站，放存取記錄這類步驟。
+- 同一個前綴只能宣告一次。
 
-拆檔時，模組宣告自己需要什麼：
+路由需要外層提供資料時，用型別參數寫出來。放進沒有提供它的 `group` 會編譯失敗：
 
 ```ts
-export function reports(s: Scope<Context<Base, [ReturnType<typeof requireUser>]>>) {
-  s.get("/mine", (c) => Response.json(c.user.id));
-}
+type SignedIn = Context<Base, [ReturnType<typeof requireUserWith>]>;
+const { get } = routes<SignedIn>();
+
+export const reports = [get("/mine").handle((c) => Response.json(c.user.id))];
 ```
+
+## 測試
+
+| 對象 | 做法 |
+|---|---|
+| handler、guard | 直接呼叫函式 |
+| `wrap` | 呼叫 `.around(c, next)` |
+| 單一路由 | `send(route, …)` |
+| 存取控制 | `app.fetch(request)`，用完整的 app |
+
+```ts
+import { send } from "@soyts/core/testing";
+
+const { create } = orderRoutes(fakeDatabase);
+const response = await send(create, { given: { user }, body: { item: "", quantity: 1 } });
+expect(response.status).toBe(422);
+```
+
+- `given` 是外層 `group` 會提供的資料，`params` 是路徑參數。漏給時編譯失敗。
+- 驗證、步驟、時限與錯誤轉換都和正式執行相同。5xx 的原因寫進 `logger`，預設是 `console`。
+- **`send` 不執行外層 `group` 的步驟，不能證明路由受到保護。**
 
 ## 路由規則
 

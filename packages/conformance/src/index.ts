@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import {
   type App,
-  body,
   createApp,
   type Logger,
+  routes,
   type ServeOptions,
   type Server,
   type StandardSchemaV1,
@@ -76,10 +76,13 @@ function pendingApp(handle: (request: Request) => Promise<Response>) {
 const anything: StandardSchemaV1 = {
   "~standard": { version: 1, vendor: "conformance", validate: (value) => ({ value }) },
 };
+const { get, post: declarePost } = routes();
 const limited = createApp(
-  (s) => {
-    s.post("/", [body(anything)], () => new Response(), { maxBodyBytes: 1024 });
-  },
+  [
+    declarePost("/", { maxBodyBytes: 1024 })
+      .body(anything)
+      .handle(() => new Response()),
+  ],
   { logger: silent },
 );
 
@@ -134,7 +137,7 @@ export const cases: readonly Case[] = [
       const read = async (incoming: Request) => new Response(await incoming.arrayBuffer());
       const apps: App[] = [
         { fetch: read },
-        createApp((s) => s.post("/", (c) => read(c.request)), { logger }),
+        createApp([declarePost("/").handle((c) => read(c.request))], { logger }),
       ];
       const head = "POST / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n";
       for (const app of apps) {
@@ -229,7 +232,7 @@ export const cases: readonly Case[] = [
   {
     name: "提供用戶端位址，經過 createApp 仍拿得到",
     run: (createServer) => {
-      const app = createApp((s) => s.get("/", (c) => new Response(c.clientAddress)));
+      const app = createApp([get("/").handle((c) => new Response(c.clientAddress))]);
       return serving(
         createServer,
         app,

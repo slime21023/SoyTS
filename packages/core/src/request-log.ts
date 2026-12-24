@@ -1,4 +1,4 @@
-import type { Base } from "./app.ts";
+import type { Base } from "./context.ts";
 import { toProblemResponse } from "./errors.ts";
 import type { Logger } from "./logger.ts";
 import type { Wrap } from "./pipeline.ts";
@@ -8,7 +8,7 @@ export interface RequestLogOptions {
 }
 
 /**
- * 每個請求記一筆 log，通常放在 scope("/")。
+ * 每個請求記一筆 log，通常放在 group("/", …)。
  * 不記 query string、header 和 body。durationMs 算到回應產生為止，不含串流傳送。
  */
 export function requestLog({ logger = console }: RequestLogOptions = {}): Wrap<Base> {

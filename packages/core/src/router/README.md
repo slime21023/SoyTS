@@ -10,7 +10,7 @@
 | `Router.dfy` | `pattern.ts`、`trie.ts`、`matcher.ts` |
 | `Path.dfy` | `path.ts` |
 | `Zones.dfy` | `audit.ts` 的路由稽核（`audit`） |
-| `Http.dfy` | `dispatch.ts`、`audit.ts` 的 scope 重疊檢查（`auditScopes`） |
+| `Http.dfy` | `dispatch.ts`、`audit.ts` 的 group 重疊檢查（`auditScopes`） |
 
 規格證明的是模型，不是 TypeScript。兩者靠 `test/router/` 的差異測試對齊。
 

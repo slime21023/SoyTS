@@ -1,4 +1,4 @@
-import { body, createApp, type Logger, requestLog } from "@soyts/core";
+import { createApp, type Logger, requestLog, routes } from "@soyts/core";
 import { Credentials, loginWith, requireAdmin, requireUserWith } from "./auth.ts";
 import type { Database } from "./db.ts";
 import { orderRoutes } from "./orders.ts";
@@ -10,27 +10,21 @@ export interface Deps {
   logger: Logger;
 }
 
+const { get, post, group } = routes();
+
 export function createOrdersApp({ db, tokens, logger }: Deps) {
   // guard 建立一次再共用：稽核比對的是函式本身。
   const requireUser = requireUserWith(db, tokens);
 
-  // 步驟先存成常數：直接寫在陣列裡、handler 又另外宣告時推導不出型別（見 FINDINGS.md）。
-  const credentials = body(Credentials);
-
-  return createApp(
-    (app) => {
-      app.scope("/", [requestLog({ logger })], (site) => {
-        site.post("/login", [credentials], loginWith(db, tokens));
-        site.scope("/orders", [requireUser], orderRoutes(db));
-        site.scope("/admin", [requireUser, requireAdmin], (admin) => {
-          admin.get("/orders", async () => Response.json(await db.allOrders()));
-        });
-        // 受保護前綴裡的公開路由要寫在 scope 外面，並標明例外。
-        site.get("/admin/login", () => new Response("用 POST /login 登入"), {
-          bypasses: ["/admin"],
-        });
-      });
-    },
-    { logger },
-  );
+  const admin = {
+    orders: get("/orders").handle(async () => Response.json(await db.allOrders())),
+  };
+  const site = [
+    post("/login").body(Credentials).handle(loginWith(db, tokens)),
+    group("/orders", [requireUser], orderRoutes(db)),
+    group("/admin", [requireUser, requireAdmin], admin),
+    // 受保護前綴裡的公開路由要寫在 group 外面，並標明例外。
+    get("/admin/login", { bypasses: ["/admin"] }).handle(() => new Response("用 POST /login 登入")),
+  ];
+  return createApp([group("/", [requestLog({ logger })], site)], { logger });
 }

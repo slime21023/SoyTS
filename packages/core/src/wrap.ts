@@ -1,4 +1,4 @@
-import type { Base } from "./app.ts";
+import type { Base } from "./context.ts";
 import type { Wrap } from "./pipeline.ts";
 
 /**

@@ -1,8 +1,9 @@
 # 用訂單服務檢驗 API 的發現
 
-依影響大小排列。除了第 3 項，`core` 沒有因此修改。
+依影響大小排列。第 1 項和第 3 項已經在 `core` 修正，其他項目沒有修改 `core`。
+第 1 項的程式碼是改成鏈式宣告之前的寫法。
 
-## 1. handler 另外宣告時，步驟裡直接呼叫工廠會編譯失敗
+## 1. handler 另外宣告時，步驟裡直接呼叫工廠會編譯失敗（已修正）
 
 ```ts
 orders.post("/", [body(NewOrder), transaction], createOrder); // 失敗
@@ -11,7 +12,10 @@ orders.post("/", [body(NewOrder), transaction], (c) => createOrder(c)); // 通�
 ```
 
 把 handler 寫成獨立函式是很常見的寫法，錯誤訊息（`No overload matches this call`）也看不出原因。
-試過在 handler 參數型別加 `NoInfer`，沒有用。這裡用「步驟先存成常數」繞過。
+試過在 handler 參數型別加 `NoInfer`，沒有用。當時用「步驟先存成常數」繞過。
+
+原因是整個步驟陣列要一次推導。路由改成鏈式宣告後每次只推導一步，
+`post("/").body(NewOrder).wrap(transaction).handle(createOrder)` 直接通過。
 
 ## 2. guard 讀到的資料可能在交易前就過期
 
@@ -24,9 +28,9 @@ orders.post("/", [body(NewOrder), transaction], (c) => createOrder(c)); // 通�
 
 不是寫法問題，是 `core` 的 bug，由性質測試確認。清理現在有時限（預設 8 秒）。
 
-## 4. 受保護前綴裡的公開路由要寫在 `scope` 外面
+## 4. 受保護前綴裡的公開路由要寫在 `group` 外面
 
-`/admin/login` 不能寫在 `scope("/admin", …)` 裡，要在外面寫完整路徑加 `bypasses`。
+`/admin/login` 不能寫在 `group("/admin", …)` 裡，要在外面寫完整路徑加 `bypasses`。
 讀程式時，管理區的路由分散在兩處。
 
 ## 5. 拆檔要宣告 `c` 的型別

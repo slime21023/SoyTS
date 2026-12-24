@@ -1,0 +1,85 @@
+import { type AppOptions, createApp } from "./app.ts";
+import type { Base } from "./context.ts";
+import type { Params } from "./router/pattern.ts";
+import { type Route, routes } from "./routes.ts";
+
+/** 外層 group 要提供的資料，不含框架自己放的欄位。 */
+type Outer<Needs> = Omit<Needs, keyof Base>;
+type AllParams<Needs, P extends string> = Params<P> &
+  (Needs extends { params: infer Q } ? Q : unknown);
+
+type Given<Needs> = keyof Outer<Needs> extends never
+  ? { given?: undefined }
+  : { given: Outer<Needs> };
+type PathParams<T> = keyof T extends never ? { params?: undefined } : { params: T };
+
+/** 沒有必填的欄位時可以整個省略。 */
+type Args<T> = object extends T
+  ? [input?: T, options?: AppOptions]
+  : [input: T, options?: AppOptions];
+
+export type SendInput<Needs, P extends string> = Given<Needs> &
+  PathParams<AllParams<Needs, P>> & {
+    /** 以 JSON 送出。 */
+    body?: unknown;
+    query?: Record<string, string>;
+    headers?: Record<string, string>;
+  };
+
+/**
+ * 只對一條路由送出請求，不需要登入或組裝整個 app。
+ * 外層 group 的資料用 given 直接提供，其餘照正式流程執行：驗證、步驟、時限與錯誤轉換。
+ *
+ * 外層 group 的步驟不會執行，所以它不能證明路由受到保護。存取控制要用完整的 app 測試。
+ */
+export async function send<Needs, P extends string>(
+  route: Route<Needs, P>,
+  ...[input, options]: Args<SendInput<Needs, P>>
+): Promise<Response> {
+  const {
+    given,
+    params = {},
+    body,
+    query = {},
+    headers = {},
+  } = (input ?? {}) as {
+    given?: object;
+    params?: Record<string, string>;
+    body?: unknown;
+    query?: Record<string, string>;
+    headers?: Record<string, string>;
+  };
+
+  const own = new Set([...route.path.matchAll(/\/[:*]([\w$]+)/g)].map((match) => match[1]));
+  // 不在路由裡的參數屬於外層的前綴。
+  const prefix = Object.keys(params)
+    .filter((name) => !own.has(name))
+    .map((name) => `/:${name}`)
+    .join("");
+  const { bypasses: _, ...limits } = route.options;
+  const target = { ...route, options: limits } as unknown as Route<Base>;
+  const provide = () => ({ ...given });
+  const app = createApp([routes().group(prefix || "/", [provide], [target])], options);
+
+  const local = prefix && route.path === "/" ? "" : route.path;
+  const path = `${prefix}${local}`.replace(/\/([:*])([\w$]+)/g, (_match, kind, name) => {
+    const value = params[name];
+    if (value === undefined) throw new TypeError(`缺少路徑參數 ${name}`);
+    const parts = kind === "*" ? value.split("/") : [value];
+    return `/${parts.map(encodeURIComponent).join("/")}`;
+  });
+  const search = new URLSearchParams(query).toString();
+  const init: RequestInit =
+    body === undefined
+      ? { headers }
+      : {
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        };
+  return await app.fetch(
+    new Request(`http://localhost${path}${search && `?${search}`}`, {
+      method: route.method,
+      ...init,
+    }),
+  );
+}

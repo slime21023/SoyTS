@@ -2,18 +2,19 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import { createApp, type Scope } from "../src/app.ts";
+import { createApp, routes } from "../src/index.ts";
 
+const { get, group } = routes();
 const RUNS = Number(process.env.RUNS ?? 1500);
 const TIMEOUT = 120_000;
 
 const join = (segs: string[]) => segs.map((x, i) => (x === ":" ? `/:p${i}` : `/${x}`)).join("");
 const guardIds = fc.uniqueArray(fc.nat(2), { maxLength: 3 });
 
-// 隨機產生 app。group 代表「同一組 guard 列在多條路由上」，scope 代表宣告前綴。
+// 隨機產生 app。shared 代表「同一組 guard 列在多條路由上」，group 代表宣告前綴。
 type Item =
   | { kind: "route"; path: string }
-  | { kind: "scope" | "group"; path: string; guards: number[]; items: Item[] };
+  | { kind: "group" | "shared"; path: string; guards: number[]; items: Item[] };
 
 const { items } = fc.letrec<{ items: Item[]; item: Item }>((tie) => ({
   items: fc.array(tie("item"), { minLength: 1, maxLength: 3, depthIdentifier: "app" }),
@@ -26,7 +27,7 @@ const { items } = fc.letrec<{ items: Item[]; item: Item }>((tie) => ({
         .map((p) => join(p) || "/"),
     }),
     fc.record({
-      kind: fc.constantFrom("scope" as const, "scope" as const, "group" as const),
+      kind: fc.constantFrom("group" as const, "group" as const, "shared" as const),
       path: fc.constantFrom("/a", "/admin", "/:z"),
       guards: guardIds,
       items: tie("items"),
@@ -50,32 +51,32 @@ test(
         let serial = 0;
         // 一條路徑上的參數名稱不能重複。
         const rename = (p: string) => p.replace(/:\w+/g, () => `:v${serial++}`);
-        const fill = (
-          s: Scope<any>,
-          list: Item[],
-          prefix: string,
-          outer: number[],
-          own: number[],
-        ) => {
-          for (const item of list) {
+        const declare = (list: Item[], prefix: string, outer: number[], own: number[]): any[] =>
+          list.flatMap((item) => {
             if (item.kind === "route") {
-              const steps = own.map((g) => guards[g]) as any;
-              s.get(rename(item.path), steps, () => new Response("handler"));
-            } else if (item.kind === "group") {
-              fill(s, item.items, prefix, outer, [...own, ...item.guards]);
-            } else {
+              const draft = own.reduce(
+                (r: any, g) => r.use(guards[g]),
+                get(rename(item.path) as any),
+              );
+              return draft.handle(() => new Response("handler"));
+            }
+            if (item.kind === "shared") {
+              return declare(item.items, prefix, outer, [...own, ...item.guards]);
+            }
+            {
               const added = [...own, ...item.guards];
               const full = prefix + item.path;
               claims.push({ prefix: full.slice(1).split("/"), guards: [...outer, ...added] });
-              s.scope(rename(item.path), added.map((g) => guards[g]) as any, (inner: any) =>
-                fill(inner, item.items, full, [...outer, ...added], []),
+              return group(
+                rename(item.path),
+                added.map((g) => guards[g]) as any,
+                declare(item.items, full, [...outer, ...added], []),
               );
             }
-          }
-        };
+          });
         let app: ReturnType<typeof createApp>;
         try {
-          app = createApp((s) => fill(s, items, "", [], []));
+          app = createApp(declare(items, "", [], []));
         } catch (error) {
           assert.ok(
             !(error instanceof TypeError),

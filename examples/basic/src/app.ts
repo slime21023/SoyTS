@@ -5,6 +5,7 @@ import {
   type Lifecycle,
   type Logger,
   requestLog,
+  routes,
 } from "@soyts/core";
 import type { Config } from "./config.ts";
 
@@ -32,21 +33,22 @@ const dailyReport = (logger: Logger): Job => ({
   run: async () => logger.info("送出每日報表"),
 });
 
+const { get, group } = routes();
+
 /** 在這裡組裝 app。不碰特定平台，所以換運行時不必改。 */
 export function assemble(config: Config, logger: Logger) {
   const counter = createMemoryCounter();
+  const site = [
+    get("/").handle(() => new Response("hello from SoyTS")),
+    get("/health").handle(() => new Response("ok")),
+    get("/hello/:name").handle((c) => {
+      const { name } = c.params;
+      return new Response(`${config.GREETING}, ${name} (${counter.next(name)})`);
+    }),
+  ];
   const app = createApp(
-    (routes) => {
-      // scope("/") 底下的每個請求都會經過這些步驟，包含找不到路由的請求。
-      routes.scope("/", [requestLog({ logger })], (site) => {
-        site.get("/", () => new Response("hello from SoyTS"));
-        site.get("/health", () => new Response("ok"));
-        site.get("/hello/:name", (c) => {
-          const { name } = c.params;
-          return new Response(`${config.GREETING}, ${name} (${counter.next(name)})`);
-        });
-      });
-    },
+    // group("/") 底下的每個請求都會經過這些步驟，包含找不到路由的請求。
+    [group("/", [requestLog({ logger })], site)],
     { logger },
   );
   // 依啟動順序排列，關閉時反向。
