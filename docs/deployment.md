@@ -18,12 +18,14 @@ docker build -f examples/basic/Dockerfile -t soyts-example .
 
 | 設定 | 預設 | 說明 |
 |---|---|---|
-| `delayMs` | 0 | 收到訊號後先繼續服務這麼久 |
-| `timeoutMs` | 8000 | 之後關閉元件的期限 |
+| `shutdownDelayMs` | 0 | 收到訊號後先繼續服務這麼久 |
+| `shutdownTimeoutMs` | 8000 | 之後關閉元件的期限 |
 
-**`delayMs + timeoutMs` 要比平台強制終止的期限短。** `docker stop` 預設 10 秒，Kubernetes 的 `terminationGracePeriodSeconds` 預設 30 秒。
+這些是 `service.ts` 回傳的欄位。
 
-Kubernetes 移除流量是非同步的，收到 `SIGTERM` 時可能還有請求送進來。滾動更新要避免掉請求，就把 `delayMs` 設成幾秒。範例用 `SHUTDOWN_DELAY_MS` 控制。
+**`shutdownDelayMs + shutdownTimeoutMs` 要比平台強制終止的期限短。** `docker stop` 預設 10 秒，Kubernetes 的 `terminationGracePeriodSeconds` 預設 30 秒。
+
+Kubernetes 移除流量是非同步的，收到 `SIGTERM` 時可能還有請求送進來。滾動更新要避免掉請求，就把 `shutdownDelayMs` 設成幾秒。範例用 `SHUTDOWN_DELAY_MS` 控制。
 
 ## 定時任務
 
