@@ -7,7 +7,9 @@ import {
   type Logger,
   requestLog,
   routes,
+  toProblemResponse,
   ValidationError,
+  wrap,
 } from "../src/index.ts";
 
 const { get, group } = routes();
@@ -98,6 +100,80 @@ test("錯誤回應也有請求 ID，log 記下狀態碼", async () => {
     expect(entries).toHaveLength(status >= 500 ? 2 : 1);
     expect(entries.map((entry) => entry.fields.path).join()).not.toContain("secret");
   }
+});
+
+test("用戶端先離線造成的失敗記成 499，不寫錯誤 log", async () => {
+  const { entries, logger } = memoryLogger();
+  const client = new AbortController();
+  const wait = get("/").handle(
+    (c) =>
+      new Promise((_, reject) => {
+        c.signal.addEventListener("abort", () => reject(c.signal.reason));
+        client.abort();
+      }),
+  );
+  const app = createApp([group("/", [requestLog({ logger })], [wait])], { logger });
+  await app.fetch(new Request("http://localhost/", { signal: client.signal }));
+  expect(entries.map(({ message, fields }) => [message, fields.status])).toEqual([
+    ["請求完成", 499],
+  ]);
+});
+
+test("逾時之後用戶端才離線，仍記成 503 和錯誤 log", async () => {
+  const { entries, logger } = memoryLogger();
+  const client = new AbortController();
+  const wait = get("/").handle(
+    (c) =>
+      new Promise((_, reject) => {
+        c.signal.addEventListener("abort", () => {
+          client.abort();
+          reject(c.signal.reason);
+        });
+      }),
+  );
+  const app = createApp([group("/", [requestLog({ logger })], [wait])], { logger, timeoutMs: 20 });
+  await app.fetch(new Request("http://localhost/", { signal: client.signal }));
+  expect(entries.map(({ message, fields }) => [message, fields.status])).toEqual([
+    ["請求完成", 503],
+    ["請求處理失敗", undefined],
+  ]);
+});
+
+test("wrap 把錯誤轉成 5xx 回應時，原本的錯誤仍寫進 log 一次", async () => {
+  const { entries, logger } = memoryLogger();
+  const convert = (respond: (error: unknown) => Response) =>
+    wrap(async (_c, next) => {
+      try {
+        return await next();
+      } catch (error) {
+        return respond(error);
+      }
+    });
+  const boom = new Error("boom");
+  const fail = () => {
+    throw boom;
+  };
+  const app = createApp(
+    [
+      get("/problem").wrap(convert(toProblemResponse)).handle(fail),
+      get("/recovered")
+        .wrap(convert(() => new Response("備用內容")))
+        .handle(fail),
+      get("/domain")
+        .wrap(convert(() => new Response(null, { status: 409 })))
+        .handle(fail),
+    ],
+    { logger },
+  );
+  const call = async (path: string) =>
+    (await app.fetch(new Request(`http://localhost${path}`))).status;
+
+  expect(await call("/problem")).toBe(500);
+  expect(entries.map((entry) => entry.fields.error)).toEqual([boom]);
+  // 已經恢復或轉成 4xx 的不算伺服器錯誤。
+  expect(await call("/recovered")).toBe(200);
+  expect(await call("/domain")).toBe(409);
+  expect(entries).toHaveLength(1);
 });
 
 test("JSON logger 每筆一行，展開 Error", () => {

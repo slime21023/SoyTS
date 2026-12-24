@@ -55,6 +55,8 @@ export interface Chain {
   precheck: () => void;
   /** 時限到了就中止。每一層 wrap 的 next() 都會收到這個錯誤。 */
   deadline: AbortSignal;
+  /** 最近一次從 next() 丟出的錯誤。wrap 把它轉成回應時，createApp 仍要能寫進 log。 */
+  failure?: { error: unknown };
 }
 
 /** 依序執行步驟。錯誤原樣往外丟，由 wrap 或 createApp 處理。 */
@@ -69,7 +71,10 @@ export async function run(chain: Chain, c: object, index = 0, checked = false): 
         if (entered) return Promise.reject(new Error("next() 只能呼叫一次"));
         entered = true;
         merge(c, add, "next()");
-        return until(() => run(chain, c, i + 1, checked), deadline);
+        return until(() => run(chain, c, i + 1, checked), deadline).catch((error) => {
+          chain.failure = { error };
+          throw error;
+        });
       };
       return await step.around(c, next);
     }

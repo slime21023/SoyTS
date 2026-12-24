@@ -29,12 +29,9 @@ export async function start({ createServer, onShutdownSignal }: Adapter): Promis
     ...(config.HOST === undefined ? {} : { hostname: config.HOST }),
   });
   // 服務放最後：相依的元件都好了才接請求，關閉時最先停。
-  const running = await startAll([...parts, server], AbortSignal.timeout(30_000));
-
-  // 先註冊訊號處理，再宣告已啟動。否則部署工具看到訊息就送訊號時，程序會直接被終止。
-  onShutdownSignal((signal) => running.stop(signal), {
-    delayMs: config.SHUTDOWN_DELAY_MS,
-    logger,
+  await startAll([...parts, server], AbortSignal.timeout(30_000), {
+    // 啟動之前就註冊，啟動到一半收到訊號時，已啟動的元件也會關閉。
+    onShutdown: (stop) => onShutdownSignal(stop, { delayMs: config.SHUTDOWN_DELAY_MS, logger }),
   });
   logger.info("服務已啟動", { url: server.url.href });
 }

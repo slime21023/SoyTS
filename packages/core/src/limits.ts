@@ -75,6 +75,14 @@ function limitStream(request: Request, maxBytes: number): ReadableStream<Uint8Ar
 }
 
 /**
+ * 用戶端是否在時限之前就離線。逾時的理由是 HttpError，以先發生的為準。
+ * 這時候的失敗沒有人在等，不算伺服器錯誤。
+ */
+export function clientGone(signal: AbortSignal): boolean {
+  return signal.aborted && !(signal.reason instanceof HttpError);
+}
+
+/**
  * 等 work 完成，signal 中止就放棄等待。work 本身不會被停止。
  * yieldFirst 讓中止後多等一輪事件迴圈，work 能在這之內結束就用它的結果。
  */

@@ -46,3 +46,20 @@ test("delayMs 過了才呼叫 stop", async () => {
   assert.deepEqual(result.code, 0);
   assert.deepEqual(result.output.trim(), "true");
 });
+
+test("啟動期間收到訊號，已啟動的元件都會關閉", async () => {
+  const result = await run(
+    `${prelude} import { startAll } from "@soyts/core";
+    const part = (name, ms) => ({
+      start: () => new Promise((resolve) => setTimeout(resolve, ms)),
+      stop: async () => console.log(name),
+    });
+    setTimeout(() => process.emit("SIGTERM"), 20);
+    await startAll([part("db", 0), part("slow", 200)], new AbortController().signal, {
+      onShutdown: (stop) => onShutdownSignal(stop),
+    });
+    console.log("不該啟動完成");`,
+  );
+  assert.deepEqual(result.code, 0);
+  assert.deepEqual(result.output.trim().split(/\s+/), ["db", "slow"]);
+});
