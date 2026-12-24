@@ -17,7 +17,7 @@ export {
   ValidationError,
   type ValidationIssue,
 } from "./errors.ts";
-export { type Lifecycle, startAll } from "./lifecycle.ts";
+export { type Lifecycle, type StartOptions, startAll } from "./lifecycle.ts";
 export { defaultLimits, type Limits } from "./limits.ts";
 export { createJsonLogger, type JsonLoggerOptions, type Logger } from "./logger.ts";
 export type { Guard, Next, Wrap } from "./pipeline.ts";

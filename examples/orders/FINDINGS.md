@@ -1,6 +1,6 @@
 # 用訂單服務檢驗 API 的發現
 
-依影響大小排列。`core` 沒有因此修改。
+依影響大小排列。除了第 3 項，`core` 沒有因此修改。
 
 ## 1. handler 另外宣告時，步驟裡直接呼叫工廠會編譯失敗
 
@@ -20,10 +20,9 @@ orders.post("/", [body(NewOrder), transaction], (c) => createOrder(c)); // 通�
 但 `GET` 路由沒有 `tx`，要寫兩個版本。建議在 `docs/api.md` 寫明：guard 查到的資料用來決定能不能進來，
 會改資料的規則要在交易裡再確認。
 
-## 3. 啟動失敗時，卡住的 `stop` 讓 `startAll` 永遠不返回
+## 3. 啟動失敗時，卡住的 `stop` 讓 `startAll` 永遠不返回（已修正）
 
-不是寫法問題，是 `core` 的 bug。性質測試裡有一個 `test.failing` 記錄它
-（`packages/core/test/lifecycle.property.test.ts`）。建議清理時套用一個時限。
+不是寫法問題，是 `core` 的 bug，由性質測試確認。清理現在有時限（預設 8 秒）。
 
 ## 4. 受保護前綴裡的公開路由要寫在 `scope` 外面
 

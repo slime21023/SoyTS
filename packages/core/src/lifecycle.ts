@@ -4,6 +4,11 @@ export interface Lifecycle {
   stop?(signal: AbortSignal): Promise<void>;
 }
 
+export interface StartOptions {
+  /** 啟動失敗後清理已啟動元件的時限，預設 8 秒。 */
+  rollbackTimeoutMs?: number;
+}
+
 /**
  * 依陣列順序啟動，回傳的 stop 依反向順序關閉。
  * 任一元件啟動失敗時，先關閉已啟動的元件，再丟出原本的錯誤。
@@ -11,6 +16,7 @@ export interface Lifecycle {
 export async function startAll(
   parts: readonly Lifecycle[],
   signal: AbortSignal,
+  { rollbackTimeoutMs = 8_000 }: StartOptions = {},
 ): Promise<Required<Pick<Lifecycle, "stop">>> {
   const started: Lifecycle[] = [];
 
@@ -34,8 +40,12 @@ export async function startAll(
       started.push(part);
     }
   } catch (error) {
-    // 啟動的 signal 可能已經中止，清理時不沿用。
-    await stop(new AbortController().signal).catch(() => {});
+    // 啟動的 signal 可能已經中止，清理時不沿用。仍要有時限，否則卡住的 stop 會讓
+    // 啟動失敗永遠回報不出去。不用 AbortSignal.timeout：它的計時器不會讓程序存活。
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(new Error("清理逾時")), rollbackTimeoutMs);
+    await stop(deadline.signal).catch(() => {});
+    clearTimeout(timer);
     throw error;
   }
   return { stop };

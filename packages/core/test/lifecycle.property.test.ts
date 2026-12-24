@@ -17,7 +17,6 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
       const log: string[] = [];
       const starting = new AbortController();
       const stopping = new AbortController();
-      let rollingBack = false;
       const never = () => new Promise<void>(() => {});
       const parts = plan.map(({ start, stop }, i) => {
         const part: Lifecycle = {};
@@ -25,11 +24,9 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
           part.start = () => {
             log.push(`start ${i}`);
             if (start === "fail") {
-              rollingBack = true;
               return Promise.reject(new Error(`start ${i}`));
             }
             if (start === "hang") {
-              rollingBack = true;
               queueMicrotask(() => starting.abort(new Error(`start ${i}`)));
               return never();
             }
@@ -40,8 +37,8 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
           part.stop = () => {
             log.push(`stop ${i}`);
             if (stop === "fail") return Promise.reject(new Error(`stop ${i}`));
-            // 啟動失敗時的清理遇到卡住的 stop 是另一個測試。
-            if (stop === "hang" && !rollingBack) {
+            if (stop === "hang") {
+              // 啟動失敗時的清理不看這個 signal，靠自己的時限。
               queueMicrotask(() => stopping.abort(new Error("stop")));
               return never();
             }
@@ -64,7 +61,9 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
 
       if (broken !== -1) {
         seen.failed++;
-        await expect(startAll(parts, starting.signal)).rejects.toThrow(`start ${broken}`);
+        await expect(startAll(parts, starting.signal, { rollbackTimeoutMs: 1 })).rejects.toThrow(
+          `start ${broken}`,
+        );
         assert.deepEqual(log, [...expectedStarts, ...expectedStops]);
         return;
       }
@@ -85,18 +84,15 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
   assert.ok(Math.min(seen.started, seen.failed) > RUNS / 10);
 }, 60_000);
 
-// 已知問題：清理時用的是不會中止的 signal，卡住的 stop 讓 startAll 永遠不返回。
-test.failing("啟動失敗時，卡住的 stop 不會讓 startAll 一直等下去", async () => {
+test("啟動失敗時，卡住的 stop 超過時限就放棄，其他元件仍會關閉", async () => {
+  const stopped: string[] = [];
   const parts: Lifecycle[] = [
+    { stop: async () => void stopped.push("first") },
     { stop: () => new Promise(() => {}) },
     { start: () => Promise.reject(new Error("boom")) },
   ];
-  const result = await Promise.race([
-    startAll(parts, AbortSignal.timeout(100)).then(
-      () => "started",
-      () => "rejected",
-    ),
-    new Promise((resolve) => setTimeout(resolve, 500, "still waiting")),
-  ]);
-  expect(result).toBe("rejected");
+  await expect(
+    startAll(parts, new AbortController().signal, { rollbackTimeoutMs: 20 }),
+  ).rejects.toThrow("boom");
+  expect(stopped).toEqual(["first"]);
 });
