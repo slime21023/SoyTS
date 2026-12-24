@@ -1,5 +1,6 @@
 import { type AppOptions, createApp } from "./app.ts";
 import type { Base } from "./context.ts";
+import { canonicalSegment } from "./router/path.ts";
 import type { Params } from "./router/pattern.ts";
 import { type Route, routes } from "./routes.ts";
 
@@ -25,6 +26,12 @@ export type SendInput<Needs, P extends string> = Given<Needs> &
     query?: Record<string, string>;
     headers?: Record<string, string>;
   };
+
+/** 網址無法表示時回傳 undefined，例如 `..` 會被當成上一層，請求就送到別的路由。 */
+function encodeSegment(value: string): string | undefined {
+  if (value === "" || !value.isWellFormed()) return;
+  return canonicalSegment(encodeURIComponent(value));
+}
 
 /**
  * 只對一條路由送出請求，不需要登入或組裝整個 app。
@@ -66,7 +73,16 @@ export async function send<Needs, P extends string>(
     const value = params[name];
     if (value === undefined) throw new TypeError(`缺少路徑參數 ${name}`);
     const parts = kind === "*" ? value.split("/") : [value];
-    return `/${parts.map(encodeURIComponent).join("/")}`;
+    const segments = parts.map((part, i) => {
+      // * 參數可以用斜線結尾。
+      const trailing = kind === "*" && part === "" && i === parts.length - 1;
+      const segment = trailing ? "" : encodeSegment(part);
+      if (segment === undefined) {
+        throw new TypeError(`路徑參數 ${name} 不能是 ${JSON.stringify(value)}，網址無法表示這個值`);
+      }
+      return segment;
+    });
+    return `/${segments.join("/")}`;
   });
   const search = new URLSearchParams(query).toString();
   const init: RequestInit =
