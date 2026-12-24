@@ -189,8 +189,9 @@ export function createApp(
         response = await until(() => run(chain, c), deadline, { yieldFirst: true });
         if (!(response instanceof Response)) throw new TypeError("handler 必須回傳 Response");
         failure = chain.failure;
+        response = withDefaultHeaders(request, response);
       } catch (error) {
-        response = toProblemResponse(error);
+        response = withDefaultHeaders(request, toProblemResponse(error));
         failure = { error };
       } finally {
         clear();
@@ -205,7 +206,6 @@ export function createApp(
           path: path ?? "(不合法)",
         });
       }
-      response = withDefaultHeaders(request, response);
       if (request.method !== "HEAD") return response;
       // HEAD 沒有 body，串流要取消，否則來源不會停。
       response.body?.cancel().catch(() => {});

@@ -3,6 +3,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
 import { createApp, HttpError, routes, wrap } from "../src/index.ts";
+import { reserved } from "../src/pipeline.ts";
 
 const RUNS = Number(process.env.RUNS ?? 1000);
 const { get, group } = routes();
@@ -149,4 +150,43 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
     { numRuns: RUNS },
   );
   assert.ok(Math.min(seen.handled, seen.blocked) > RUNS / 10);
+}, 60_000);
+
+test("步驟交出的純物件只會加入自己的欄位，保留的欄位一律拒絕", async () => {
+  const seen = { merged: 0, refused: 0 };
+  const names = fc.constantFrom("user", "toString", "constructor", "__proto__", ...reserved);
+  const data = fc.uniqueArray(fc.tuple(names, fc.jsonValue()), {
+    selector: ([name]) => name,
+    maxLength: 3,
+  });
+  await fc.assert(
+    fc.asyncProperty(data, fc.constantFrom("guard", "wrap"), async (entries, type) => {
+      // 和 JSON.parse 一樣，__proto__ 是自己的欄位。
+      const added = Object.fromEntries(entries);
+      let received: object | undefined;
+      const step: any = type === "guard" ? () => added : wrap<any>((_c, next) => next(added));
+      const draft: any = get("/");
+      const route = (type === "guard" ? draft.use(step) : draft.wrap(step)).handle((c: object) => {
+        received = c;
+        return new Response();
+      });
+      const { status } = await createApp([route], { logger: silent }).fetch(
+        new Request("http://localhost/"),
+      );
+
+      const forbidden = entries.some(([name]) => [...reserved, "__proto__"].includes(name));
+      seen[forbidden ? "refused" : "merged"]++;
+      assert.equal(status, forbidden ? 500 : 200);
+      assert.equal(received === undefined, forbidden);
+      if (received === undefined) return;
+      assert.equal(Object.getPrototypeOf(received), Object.prototype);
+      assert.deepEqual(
+        new Set(Object.keys(received)),
+        new Set([...reserved, ...Object.keys(added)]),
+      );
+      for (const [name, value] of entries) assert.equal((received as any)[name], value);
+    }),
+    { numRuns: RUNS },
+  );
+  assert.ok(Math.min(seen.merged, seen.refused) > RUNS / 10);
 }, 60_000);
