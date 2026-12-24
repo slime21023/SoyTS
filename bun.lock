@@ -65,6 +65,7 @@
       "version": "0.2.0",
       "dependencies": {
         "@soyts/core": "workspace:*",
+        "fast-check": "^5.0.1",
       },
       "devDependencies": {
         "@types/node": "catalog:",

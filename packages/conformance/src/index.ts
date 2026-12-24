@@ -13,11 +13,14 @@ import {
   type Server,
   type StandardSchemaV1,
 } from "@soyts/core";
+import { fuzzCases } from "./fuzz.ts";
 
 export type CreateServer = (app: App, options: ServeOptions) => Server;
 
 export interface Case {
   name: string;
+  /** 需要比測試工具預設更久時才設定。 */
+  timeoutMs?: number;
   run(createServer: CreateServer): Promise<void>;
 }
 
@@ -102,7 +105,55 @@ function post(url: URL, body: string | ReadableStream<Uint8Array>) {
   return fetch(url, init);
 }
 
+/** 送出請求的前半段。hangUp 代表送完就斷線。 */
+function partial(server: Server, text: string, hangUp: boolean): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = connect(Number(server.url.port), "localhost", () => socket.write(text));
+    let data = "";
+    const done = () => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(data);
+    };
+    const timer = setTimeout(done, hangUp ? 100 : 1000);
+    socket.on("data", (chunk) => {
+      data += chunk;
+    });
+    socket.on("error", done);
+    socket.on("close", done);
+  });
+}
+
 export const cases: readonly Case[] = [
+  ...fuzzCases,
+  {
+    name: "body 中斷或寫壞時不記成伺服器錯誤",
+    run: async (createServer) => {
+      const logged: unknown[] = [];
+      const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
+      const read = async (incoming: Request) => new Response(await incoming.arrayBuffer());
+      const apps: App[] = [
+        { fetch: read },
+        createApp((s) => s.post("/", (c) => read(c.request)), { logger }),
+      ];
+      const head = "POST / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n";
+      for (const app of apps) {
+        await serving(
+          createServer,
+          app,
+          async (server) => {
+            await partial(server, `${head}content-length: 100\r\n\r\nabc`, true);
+            await partial(server, `${head}transfer-encoding: chunked\r\n\r\n3\r\nabc\r\n`, true);
+            const broken = `${head}transfer-encoding: chunked\r\n\r\nzz\r\nabc\r\n0\r\n\r\n`;
+            assert.ok(!statusOf(await partial(server, broken, false)).startsWith("5"));
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            assert.deepEqual(logged, []);
+          },
+          { logger },
+        );
+      }
+    },
+  },
   {
     name: "把請求交給 app 並回傳狀態、header 與 body",
     run: (createServer) =>

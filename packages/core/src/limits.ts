@@ -59,7 +59,10 @@ function limitStream(request: Request, maxBytes: number): ReadableStream<Uint8Ar
     {
       async pull(controller) {
         reader ??= (request.body as ReadableStream<Uint8Array>).getReader();
-        const { done, value } = await reader.read();
+        // 讀不到是因為用戶端沒把 body 送完整（斷線或格式錯誤），不是伺服器的錯誤。
+        const { done, value } = await reader.read().catch((cause) => {
+          throw new HttpError(400, { detail: "請求的 body 不完整", cause });
+        });
         if (done) return controller.close();
         size += value.byteLength;
         // 不呼叫 cancel()：有些運行時會直接斷線，用戶端就收不到 413。

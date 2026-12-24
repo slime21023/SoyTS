@@ -67,7 +67,16 @@
 - `createServer` 支援 `hostname`、`logger`。
 - 用 `setClientAddress` 提供直接連線的位址。`getClientAddress` 不讀 `X-Forwarded-For`。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
-- app 丟出的錯誤回 500 且不含細節。
+- app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。
+- `conformance` 的隨機測試送畸形的原始請求，檢查不論輸入如何都要成立的事：沒有 5xx（501、505 除外）、body 不會被當成另一個請求、`Host` 不影響路徑、伺服器持續可用。`FUZZ_RUNS` 加大次數，`FUZZ_SEED` 重現失敗。
+
+兩個 adapter 對請求行的寬鬆程度不同。Bun 在交給 adapter 之前就改寫了網址，所以下列寫法 Node 回 400，Bun 會放行。前面的代理若依路徑做存取控制，要讓代理拒絕它們：
+
+| 請求行 | Bun 上 app 看到的 |
+|---|---|
+| 反斜線 `/a\b` | 當成 `/` |
+| 完整網址 `http://evil.test/admin` | `/admin`，主機改用 `Host` |
+| 非 ASCII 的位元組 | 照 UTF-8 解讀，不合法的位元組變成 `U+FFFD` |
 
 ## 定時任務
 

@@ -55,7 +55,8 @@ export function createServer(app: App, options: ServeOptions): Server {
     try {
       return await app.fetch(request);
     } catch (error) {
-      logger.error("請求處理失敗", { error, method: request.method });
+      // 用戶端中斷造成的錯誤不是伺服器的問題。
+      if (!request.signal.aborted) logger.error("請求處理失敗", { error, method: request.method });
       return toProblemResponse(error);
     }
   }
