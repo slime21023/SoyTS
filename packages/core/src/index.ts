@@ -1,15 +1,6 @@
-export {
-  type App,
-  type AppOptions,
-  type Base,
-  type Context,
-  createApp,
-  type Handler,
-  type RouteOptions,
-  type Scope,
-  type Verb,
-} from "./app.ts";
+export { type App, type AppOptions, createApp } from "./app.ts";
 export { getClientAddress, setClientAddress } from "./client-address.ts";
+export type { Base, Context } from "./context.ts";
 export {
   HttpError,
   type HttpErrorOptions,
@@ -26,6 +17,17 @@ export { type RequestLogOptions, requestLog } from "./request-log.ts";
 export { GuardBypassError } from "./router/audit.ts";
 export type { Params } from "./router/pattern.ts";
 export { RouteConflictError } from "./router/trie.ts";
+export {
+  type Group,
+  type Handler,
+  type Item,
+  type Items,
+  type Route,
+  type RouteBuilder,
+  type RouteOptions,
+  type Routes,
+  routes,
+} from "./routes.ts";
 export { createScheduler, type Job, type SchedulerOptions } from "./scheduler.ts";
 export type { ServeOptions, Server } from "./server.ts";
 export type {
@@ -34,5 +36,5 @@ export type {
   SchemaResult,
   StandardSchemaV1,
 } from "./standard-schema.ts";
-export { body, pathParams, query, validate } from "./validation.ts";
+export { validate } from "./validation.ts";
 export { wrap } from "./wrap.ts";

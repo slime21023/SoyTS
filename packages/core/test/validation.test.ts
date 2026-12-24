@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import {
-  body,
   createApp,
   HttpError,
   type Logger,
-  query,
+  routes,
   type StandardSchemaV1,
   validate,
 } from "../src/index.ts";
+
+const { get: declareGet, post: declarePost } = routes();
 
 type User = { name: string };
 
@@ -33,20 +34,27 @@ const logged: string[] = [];
 const logger: Logger = { info() {}, warn() {}, error: (message) => logged.push(message) };
 
 const app = createApp(
-  (s) => {
-    s.post("/users", [body(userSchema)], (c) => new Response(c.body.name), { maxBodyBytes: 32 });
-    s.get("/search", [query(anything)], (c) => Response.json(c.query));
-    s.get("/users/:id", async (c) => {
+  [
+    declarePost("/users", { maxBodyBytes: 32 })
+      .body(userSchema)
+      .handle((c) => new Response(c.body.name)),
+    declareGet("/search")
+      .query(anything)
+      .handle((c) => Response.json(c.query)),
+    declareGet("/users/:id").handle(async (c) => {
       await validate(userSchema, c.params);
       return new Response();
-    });
-    s.get("/missing", () => {
+    }),
+    declareGet("/params/:name")
+      .pathParams(userSchema)
+      .handle((c) => new Response(c.pathParams.name)),
+    declareGet("/missing").handle(() => {
       throw new HttpError(404, { detail: "找不到使用者", extensions: { id: 7, status: 200 } });
-    });
-    s.get("/down", () => {
+    }),
+    declareGet("/down").handle(() => {
       throw new HttpError(503, { cause: new Error("secret") });
-    });
-  },
+    }),
+  ],
   { logger },
 );
 
@@ -96,6 +104,10 @@ test("不符合 schema 回 422 並列出欄位", async () => {
   expect((await get("/users/1")).status).toBe(422);
 });
 
+test("路徑參數經過驗證後放進 c.pathParams", async () => {
+  expect(await (await get("/params/ann")).text()).toBe("ann");
+});
+
 test("query 的重複名稱是陣列", async () => {
   const response = await get("/search?q=soy&tag=a&tag=b");
   expect(await response.json()).toEqual({ q: "soy", tag: ["a", "b"] });
@@ -128,10 +140,8 @@ test("HttpError 只接受 4xx 與 5xx", () => {
 
 // 以下只做型別檢查，不會執行。
 export function typeChecks() {
-  createApp((s) => {
-    s.post("/", [body(userSchema)], (c) => {
-      // @ts-expect-error body 的型別來自 schema，沒有 missing
-      return Response.json(c.body.missing);
-    });
-  });
+  declarePost("/")
+    .body(userSchema)
+    // @ts-expect-error body 的型別來自 schema，沒有 missing
+    .handle((c) => Response.json(c.body.missing));
 }

@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { connect } from "node:net";
-import { type App, createApp, type Logger, type Server } from "@soyts/core";
+import { type App, createApp, type Logger, routes, type Server } from "@soyts/core";
 import * as fc from "fast-check";
 import type { Case, CreateServer } from "./index.ts";
 
@@ -240,13 +240,13 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
     kind === "app"
       ? { fetch: echo }
       : createApp(
-          (s) => {
-            for (const path of ["/", "/*rest"]) {
-              for (const verb of [s.get, s.post, s.put, s.patch, s.delete]) {
-                verb(path, (c) => echo(c.request));
-              }
-            }
-          },
+          ["/", "/*rest"].flatMap((path) =>
+            ["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) =>
+              routes()
+                .on(method)(path)
+                .handle((c) => echo(c.request)),
+            ),
+          ),
           { logger },
         );
   const server = createServer(app, { port: 0, logger });

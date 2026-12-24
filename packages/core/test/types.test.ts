@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
 import {
   type Base,
-  body,
   type Context,
   createApp,
   HttpError,
-  query,
-  type Scope,
+  routes,
   type StandardSchemaV1,
   wrap,
 } from "../src/index.ts";
+
+const { get, post, group } = routes();
 
 type User = { id: string };
 type Tx = { log: string[] };
@@ -35,17 +35,30 @@ const transaction = wrap<{ tx: Tx }>(async (_c, next) => {
   }
 });
 
+const signedIn = routes<Context<Base, [typeof requireUser]>>();
+
 const app = createApp(
-  (s) => {
-    s.scope("/posts", [requireUser], (posts) => {
-      posts.get("/:post", [loadPost], (c) => new Response(c.post));
-      posts.post("/:post", [loadPost, transaction], (c) => {
-        if (c.params.post === "bad") throw new Error("失敗");
-        c.tx.log.push(c.post);
-        return new Response(null, { status: 201 });
-      });
-    });
-  },
+  [
+    group(
+      "/posts",
+      [requireUser],
+      [
+        signedIn
+          .get("/:post")
+          .use(loadPost)
+          .handle((c) => new Response(c.post)),
+        signedIn
+          .post("/:post")
+          .use(loadPost)
+          .wrap(transaction)
+          .handle((c) => {
+            if (c.params.post === "bad") throw new Error("失敗");
+            c.tx.log.push(c.post);
+            return new Response(null, { status: 201 });
+          }),
+      ],
+    ),
+  ],
   { logger: { info() {}, warn() {}, error() {} } },
 );
 
@@ -82,30 +95,64 @@ const schema: StandardSchemaV1<unknown, { name: string }> = {
   },
 };
 
-export function reports(s: Scope<Context<Base, [typeof requireUser]>>) {
-  s.get("/mine", (c) => Response.json(c.user.id));
-}
+const mine = [signedIn.get("/mine").handle((c) => Response.json(c.user.id))];
+const nameOnly = (c: { body: { name: string }; tx: Tx }) => new Response(c.body.name);
+/** 使用者自己寫的泛型工廠。 */
+const parsed =
+  <S extends StandardSchemaV1<unknown, unknown>>(_schema: S) =>
+  (_c: object) => ({
+    body: {} as NonNullable<S["~standard"]["types"]>["output"],
+  });
 
 export function typeChecks() {
-  const shared = [requireUser, loadPost] as const;
-  createApp((s) => {
-    s.get("/:post", shared, (c) => Response.json([c.post, c.user.id]));
-    // 泛型工廠直接寫在陣列裡
-    s.post("/a", [body(schema), query(schema)], (c) => Response.json([c.body.name, c.query.name]));
-    s.get("/b/:id", (c) => Response.json([c.params.id, c.requestId, c.route]));
-    s.scope("/c", [requireUser], reports);
+  get("/:post")
+    .use(requireUser)
+    .use(loadPost)
+    .handle((c) => Response.json([c.post, c.user.id]));
+  post("/a")
+    .body(schema)
+    .query(schema)
+    .handle((c) => Response.json([c.body.name, c.query.name]));
+  get("/b/:id").handle((c) => Response.json([c.params.id, c.requestId, c.route]));
+  group("/c", [requireUser], mine);
+  group("/c", [requireUser], { mine: mine[0] as (typeof mine)[number] });
+  // handler 另外宣告時，工廠仍可以直接寫在步驟裡。
+  post("/d").body(schema).wrap(transaction).handle(nameOnly);
+  post("/d").use(parsed(schema)).wrap(transaction).handle(nameOnly);
+  // 內嵌的 guard 不必標註參數型別，也可以不回傳資料。
+  signedIn
+    .get("/e")
+    .use((c) => ({ upper: c.user.id.toUpperCase() }))
+    .use(async (c) => {
+      if (c.upper === "") throw new HttpError(403);
+    })
+    .use((c) => (c.upper ? { found: 1 } : undefined))
+    .handle((c) => Response.json([c.upper satisfies string, c.found satisfies number]));
 
-    // @ts-expect-error 沒有 requireUser 就沒有 user
-    s.get("/d", (c) => Response.json(c.user));
-    // @ts-expect-error loadPost 需要 user 和 post 參數
-    s.get("/e/:post", [loadPost], (c) => Response.json(c.post));
-    // @ts-expect-error 順序寫反
-    s.get("/f/:post", [loadPost, requireUser], (c) => Response.json(c.post));
-    // @ts-expect-error 模組需要的 guard 外層沒有提供
-    reports(s);
-    // @ts-expect-error pattern 裡沒有 name
-    s.get("/g/:id", (c) => Response.json(c.params.name));
-    // @ts-expect-error 宣告提供 tx，呼叫 next 時就要傳入
-    s.get("/h", [wrap<{ tx: Tx }>((_c, next) => next())], (c) => Response.json(c.tx));
-  });
+  // @ts-expect-error 沒有 requireUser 就沒有 user
+  get("/d").handle((c) => Response.json(c.user));
+  // @ts-expect-error loadPost 需要 user
+  get("/e/:post").use(loadPost);
+  // @ts-expect-error 路徑沒有 loadPost 需要的參數
+  signedIn.get("/e/:other").use(loadPost);
+  // @ts-expect-error 沒有宣告 body
+  post("/f").wrap(transaction).handle(nameOnly);
+  // @ts-expect-error 需要的 guard 外層沒有提供
+  group("/g", [], mine);
+  // @ts-expect-error 需要的 guard 外層沒有提供
+  createApp(mine);
+  // @ts-expect-error pattern 裡沒有 name
+  get("/g/:id").handle((c) => Response.json(c.params.name));
+  // @ts-expect-error 宣告提供 tx，呼叫 next 時就要傳入
+  get("/h").wrap(wrap<{ tx: Tx }>((_c, next) => next()));
+  // @ts-expect-error 拒絕請求要丟出錯誤
+  get("/i").use(() => new Response("no"));
+  // @ts-expect-error 有時回傳 Response 也不行
+  get("/i").use((c) => (c.route ? { a: 1 } : new Response("no")));
+  // @ts-expect-error guard 只能回傳物件
+  get("/i").use(() => false);
+  // @ts-expect-error 不可覆蓋框架的欄位
+  get("/i").use(() => ({ params: {} }));
+  // @ts-expect-error 忘了 handle
+  createApp([get("/j")]);
 }

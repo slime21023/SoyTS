@@ -2,9 +2,10 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import { createApp, HttpError, type Scope, wrap } from "../src/index.ts";
+import { createApp, HttpError, routes, wrap } from "../src/index.ts";
 
 const RUNS = Number(process.env.RUNS ?? 1000);
+const { get, group } = routes();
 const silent = { info() {}, warn() {}, error() {} };
 
 type GuardKind = "pass" | "data" | "refuse" | "junk" | "asyncPass" | "asyncRefuse";
@@ -39,7 +40,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
     ),
   }),
 );
-// 步驟分散在兩層 scope 和路由上。
+// 步驟分散在兩層 group 和路由上。
 const layers = fc.tuple(
   fc.array(step, { maxLength: 3 }),
   fc.array(step, { maxLength: 3 }),
@@ -92,19 +93,17 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
         });
       };
       const [a, b, c] = [outer, inner, own].map((list) => list.map(build));
-      const app = createApp(
-        (s) => {
-          s.scope("/", a as any, (site: Scope<any>) => {
-            site.scope("/x", b as any, (x: Scope<any>) => {
-              x.get("/", c as any, () => {
-                log.push("handler");
-                return new Response("handler");
-              });
-            });
-          });
-        },
-        { logger: silent },
+      const draft = (c as any[]).reduce(
+        (r, step) => (typeof step === "function" ? r.use(step) : r.wrap(step)),
+        get("/"),
       );
+      const route = draft.handle(() => {
+        log.push("handler");
+        return new Response("handler");
+      });
+      const app = createApp([group("/", a as any, [group("/x", b as any, [route])])], {
+        logger: silent,
+      });
       const response = await app.fetch(new Request("http://localhost/x"));
 
       const handled = log.filter((entry) => entry === "handler").length;

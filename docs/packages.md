@@ -24,7 +24,7 @@
 
 同時符合三點才收：框架靠它運作、實作確實會替換、只用 Web API 就能表達。
 
-- 路由、組裝和步驟的寫法見 [api.md](api.md)。路由比對在 `src/router/`，有 `spec/` 的 Dafny 規格。
+- 路由、組裝和步驟的寫法見 [api.md](api.md)。測試單一路由的 `send` 在 `@soyts/core/testing`，不會進入 app 的執行檔。路由比對在 `src/router/`，有 `spec/` 的 Dafny 規格。
 - 生命週期是 `start` / `stop`。啟動依陣列順序，關閉反向。啟動失敗時關閉已啟動的元件，超過 8 秒（`rollbackTimeoutMs`）就放棄並丟出啟動錯誤。
 - 資料庫、快取、佇列的 interface 由 app 自己定義。
 
@@ -33,7 +33,7 @@
 - 要回錯誤時丟出 `HttpError`。回應是 RFC 9457 的 `application/problem+json`。
 - 其他錯誤一律回 500，不附細節。5xx 寫進 log，4xx 不寫。
 - `wrap` 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
-- 驗證接受任何 Standard Schema 工具：`body`、`query`、`pathParams`。
+- 驗證接受任何 Standard Schema 工具：路由的 `.body`、`.query`、`.pathParams`，其他地方用 `validate`。
 
 ## 設定與啟動
 
@@ -46,7 +46,7 @@
 ## 可觀測性
 
 - 每個回應都有 `X-Request-ID`，handler 用 `c.requestId`，只有 `request` 的地方用 `getRequestId(request)`。請求帶了格式正確的值就沿用，所以它只能用來追查，不能當成可信的識別。
-- 請求 log 要把 `requestLog()` 放進 `scope("/", …)` 才有。記路徑和路由樣式，不記 query string、header 和 body。
+- 請求 log 要把 `requestLog()` 放進 `group("/", …)` 才有。記路徑和路由樣式，不記 query string、header 和 body。
 - `createJsonLogger()` 每筆輸出一行 JSON。預設的 logger 是 `console`。
 - 深層的程式要帶請求 ID 時，由 handler 往下傳。`core` 不使用 `AsyncLocalStorage`。
 

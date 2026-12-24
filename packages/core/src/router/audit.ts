@@ -15,7 +15,7 @@ export interface AuditedRoute extends Guarded {
   bypasses: readonly string[];
 }
 
-/** The prefix of a scope with guards, and everything below it. */
+/** The prefix of a group with guards, and everything below it. */
 export interface Zone extends Guarded {
   prefix: readonly Seg[];
 }
@@ -78,7 +78,7 @@ export function audit(routes: readonly AuditedRoute[], zones: readonly Zone[]): 
         : "";
       throw new GuardBypassError(
         `"${route.label}" can answer paths under "${zone.label}" without ${nameAll(missing)}. ${hint}` +
-          `Move it into that scope, or add { bypasses: ['${zone.label}'] } if this is intended.`,
+          `Move it into that group, or add { bypasses: ['${zone.label}'] } if this is intended.`,
       );
     }
     if (unused.size)
@@ -99,8 +99,8 @@ export function auditScopes(scopes: readonly (Guarded & { pattern: Pattern })[])
       if (missing.length === 0 || !overlap(a.pattern, b.pattern) || better(b.pattern, a.pattern))
         continue;
       throw new GuardBypassError(
-        `Scopes "${a.label}" and "${b.label}" claim some of the same paths, but "${a.label}" lacks ` +
-          `${nameAll(missing)}. Use with() instead of scope() for one of them.`,
+        `Groups "${a.label}" and "${b.label}" claim some of the same paths, but "${a.label}" lacks ` +
+          `${nameAll(missing)}. Give both groups the same guards, or list the steps on the routes of one of them instead.`,
       );
     }
   }

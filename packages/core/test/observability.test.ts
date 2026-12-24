@@ -6,8 +6,11 @@ import {
   HttpError,
   type Logger,
   requestLog,
+  routes,
   ValidationError,
 } from "../src/index.ts";
+
+const { get, group } = routes();
 
 type Entry = { message: string; fields: Record<string, unknown> };
 
@@ -24,17 +27,22 @@ const shared = new Response(null, { status: 204 });
 function setup() {
   const { entries, logger } = memoryLogger();
   const app = createApp(
-    (s) =>
-      s.scope("/", [requestLog({ logger })], (site) => {
-        site.get("/users/:id", (c) => new Response(getRequestId(c.request)));
-        site.get("/shared", () => shared);
-        site.get("/forbidden", () => {
-          throw new HttpError(403);
-        });
-        site.get("/broken", () => {
-          throw new Error("boom");
-        });
-      }),
+    [
+      group(
+        "/",
+        [requestLog({ logger })],
+        [
+          get("/users/:id").handle((c) => new Response(getRequestId(c.request))),
+          get("/shared").handle(() => shared),
+          get("/forbidden").handle(() => {
+            throw new HttpError(403);
+          }),
+          get("/broken").handle(() => {
+            throw new Error("boom");
+          }),
+        ],
+      ),
+    ],
     { logger },
   );
   const call = (path: string, init?: RequestInit) =>

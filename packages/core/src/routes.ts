@@ -1,0 +1,151 @@
+import type { Base, Checked, Context } from "./context.ts";
+import type { Limits } from "./limits.ts";
+import type { AnyStep, Reserved, Wrap } from "./pipeline.ts";
+import type { Params } from "./router/pattern.ts";
+import type { InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
+import { body, pathParams, query } from "./validation.ts";
+
+export interface RouteOptions extends Partial<Limits> {
+  /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */
+  bypasses?: readonly string[];
+}
+
+export type Handler<C> = (c: C) => Response | Promise<Response>;
+
+/** 一條宣告好的路由，只是資料。Needs 是它需要外層提供的 c。 */
+export interface Route<in Needs, P extends string = string> {
+  readonly kind: "route";
+  readonly method: string;
+  readonly path: P;
+  readonly steps: readonly AnyStep[];
+  readonly handler: Handler<never>;
+  readonly options: RouteOptions;
+  /** 只給型別檢查用，執行時不存在。 */
+  readonly needs?: ((c: Needs) => void) | undefined;
+}
+
+/** 一個前綴、它的步驟和底下的路由。 */
+export interface Group<in Needs> {
+  readonly kind: "group";
+  readonly prefix: string;
+  readonly steps: readonly AnyStep[];
+  readonly items: Items<never>;
+  /** 只給型別檢查用，執行時不存在。 */
+  readonly needs?: ((c: Needs) => void) | undefined;
+}
+
+export type Item<Needs> = Route<Needs> | Group<Needs>;
+
+/** 陣列，或有名字的物件。用物件時，測試可以直接取出某一條路由。 */
+export type Items<Needs> = readonly Item<Needs>[] | { readonly [name: string]: Item<Needs> };
+
+/** guard 交出的資料。 */
+type Learned<A> =
+  // biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有回傳值的寫法可以通過
+  [Exclude<Awaited<A>, undefined | void>] extends [never]
+    ? unknown
+    : // biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有回傳值的寫法可以通過
+      Exclude<Awaited<A>, undefined | void>;
+
+/** 不合規定的 guard 會對上一句說明，編譯器印得出原因。 */
+type Valid<A> = [Extract<Awaited<A>, Response | Error>] extends [never]
+  ? [Learned<A>] extends [object]
+    ? [Extract<keyof Learned<A>, Reserved>] extends [never]
+      ? unknown
+      : "步驟不可覆蓋框架提供的欄位"
+    : unknown extends Learned<A>
+      ? unknown
+      : "guard 只能回傳物件，或不回傳"
+  : "要拒絕請求請丟出 HttpError，不要回傳 Response";
+
+/**
+ * 還沒寫完的路由。步驟由左到右執行，每一步只能讀前面提供的資料。
+ * 每次呼叫都回傳新的物件，所以寫到一半的宣告可以共用。
+ */
+export interface RouteBuilder<C, Needs, P extends string> {
+  /** 決定請求能不能繼續，或提供資料給後面。 */
+  use<A>(guard: ((c: C) => A) & Valid<A>): RouteBuilder<C & Learned<A>, Needs, P>;
+  /** 包住後面的步驟和 handler。 */
+  // biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有交出資料的 wrap 可以通過
+  wrap<Add extends object | void>(
+    step: Wrap<C, Add>,
+  ): RouteBuilder<C & (Add extends object ? Add : unknown), Needs, P>;
+  /** 讀取並驗證 JSON body，加進 c.body。大小上限由 maxBodyBytes 決定。 */
+  body<S extends StandardSchemaV1>(schema: S): RouteBuilder<C & { body: InferOutput<S> }, Needs, P>;
+  /** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
+  query<S extends StandardSchemaV1>(
+    schema: S,
+  ): RouteBuilder<C & { query: InferOutput<S> }, Needs, P>;
+  /** 驗證路徑參數，加進 c.pathParams。c.params 仍是原本的字串。 */
+  pathParams<S extends StandardSchemaV1>(
+    schema: S,
+  ): RouteBuilder<C & { pathParams: InferOutput<S> }, Needs, P>;
+  /** 寫上 handler，完成宣告。 */
+  handle(handler: Handler<C>): Route<Needs, P>;
+}
+
+type Verb<C> = <const P extends string>(
+  path: P,
+  options?: RouteOptions,
+) => RouteBuilder<C & { params: Params<P> }, C, P>;
+
+export interface Routes<C> {
+  get: Verb<C>;
+  post: Verb<C>;
+  put: Verb<C>;
+  patch: Verb<C>;
+  delete: Verb<C>;
+  /** 其他方法。 */
+  on(method: string): Verb<C>;
+  /**
+   * 宣告一個前綴：任何可能回應它底下路徑的路由，都必須具備這些 guard，否則建立 app 時報錯。
+   * 前綴底下的 404 與 405 也會經過這些步驟。`/` 代表整個網站。
+   */
+  group<const P extends string, const S extends readonly unknown[]>(
+    prefix: P,
+    steps: S & Checked<C & { params: Params<P> }, S>,
+    items: Items<Context<C & { params: Params<P> }, S>>,
+  ): Group<C>;
+}
+
+type Draft = Omit<Route<never>, "handler">;
+
+function builder(draft: Draft): RouteBuilder<object, never, string> {
+  const add = (step: AnyStep) => builder({ ...draft, steps: [...draft.steps, step] });
+  return {
+    use: add,
+    wrap: add,
+    body: (schema: StandardSchemaV1) => add(body(schema)),
+    query: (schema: StandardSchemaV1) => add(query(schema)),
+    pathParams: (schema: StandardSchemaV1) => add(pathParams(schema)),
+    handle: (handler: Handler<never>) => ({ ...draft, handler }),
+  } as unknown as RouteBuilder<object, never, string>;
+}
+
+const on =
+  (method: string) =>
+  (path: string, options: RouteOptions = {}) =>
+    builder({ kind: "route", method, path, steps: [], options });
+
+const declarations = {
+  get: on("GET"),
+  post: on("POST"),
+  put: on("PUT"),
+  patch: on("PATCH"),
+  delete: on("DELETE"),
+  on,
+  group: (prefix: string, steps: readonly AnyStep[], items: Items<never>) => ({
+    kind: "group",
+    prefix,
+    steps,
+    items,
+  }),
+};
+
+/**
+ * 取得宣告路由的函式。路由需要外層 group 提供資料時，用 C 寫出來：
+ * `routes<Context<Base, [typeof requireUser]>>()`。
+ */
+export function routes<C = Base>(): Routes<C> {
+  return declarations as unknown as Routes<C>;
+}
