@@ -12,5 +12,7 @@ export const ConfigSchema = v.object({
   HOST: v.optional(v.string(), "127.0.0.1"),
   /** 簽 token 用。省略時啟動時隨機產生，重啟後舊 token 失效。 */
   TOKEN_SECRET: v.optional(v.pipe(v.string(), v.minLength(32))),
+  /** OTLP/HTTP 收集器的位址，例如 http://localhost:4318。省略時不送 trace 和指標。 */
+  OTEL_EXPORTER_OTLP_ENDPOINT: v.optional(v.pipe(v.string(), v.url())),
   DEMO_PASSWORD: v.optional(v.string(), "demo-password"),
 });

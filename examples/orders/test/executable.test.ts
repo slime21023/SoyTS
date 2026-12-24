@@ -4,10 +4,12 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 const executable = join(root, "dist", process.platform === "win32" ? "orders.exe" : "orders");
 
-test.each([
+const commands: [string, string[]][] = [
   ["AOT 執行檔", [executable]],
   ["Node.js", ["node", join(root, "src", "main.node.ts")]],
-])("%s：登入、下單、查詢", async (_name, command) => {
+];
+
+test.each(commands)("%s：登入、下單、查詢", async (_name, command) => {
   const child = Bun.spawn(command, {
     env: { ...process.env, PORT: "0", DEMO_PASSWORD: "pw" },
     stdout: "pipe",
@@ -37,3 +39,38 @@ test.each([
     await child.exited;
   }
 });
+
+// Windows 沒有 SIGTERM，不會走平順關閉。
+test.skipIf(process.platform === "win32").each(commands)(
+  "%s：關閉前送完 trace 和指標",
+  async (_name, command) => {
+    const received = new Map<string, string>();
+    const collector = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        received.set(new URL(request.url).pathname, await request.text());
+        return Response.json({});
+      },
+    });
+    const child = Bun.spawn(command, {
+      env: { ...process.env, PORT: "0", OTEL_EXPORTER_OTLP_ENDPOINT: collector.url.href },
+      stdout: "pipe",
+    });
+    try {
+      const { value } = await child.stdout.getReader().read();
+      const { url } = JSON.parse(new TextDecoder().decode(value)) as { url: string };
+      const traceId = "0af7651916cd43dd8448eb211c80319c";
+      await fetch(new URL("/orders/1", url), {
+        headers: { traceparent: `00-${traceId}-b7ad6b7169203331-01` },
+      });
+      child.kill("SIGTERM");
+      expect(await child.exited).toBe(0);
+      expect(received.get("/v1/traces")).toContain(traceId);
+      expect(received.get("/v1/traces")).toContain("GET /orders/:id");
+      expect(received.get("/v1/metrics")).toContain("http.server.request.duration");
+    } finally {
+      child.kill();
+      await collector.stop(true);
+    }
+  },
+);

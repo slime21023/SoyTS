@@ -9,9 +9,17 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/core": "catalog:",
+    "@opentelemetry/exporter-metrics-otlp-http": "catalog:",
+    "@opentelemetry/exporter-trace-otlp-http": "catalog:",
+    "@opentelemetry/resources": "catalog:",
+    "@opentelemetry/sdk-metrics": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@soyts/adapter-bun": "workspace:*",
     "@soyts/adapter-node": "workspace:*",
     "@soyts/core": "workspace:*",
+    "@soyts/otel": "workspace:*",
     "valibot": "^1.6.0"
   },
   "devDependencies": {
