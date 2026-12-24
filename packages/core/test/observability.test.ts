@@ -6,7 +6,6 @@ import {
   HttpError,
   type Logger,
   requestLog,
-  route,
   ValidationError,
 } from "../src/index.ts";
 
@@ -24,20 +23,20 @@ const shared = new Response(null, { status: 204 });
 
 function setup() {
   const { entries, logger } = memoryLogger();
-  const app = createApp({
-    logger,
-    middleware: [requestLog({ logger })],
-    routes: [
-      route("GET", "/users/:id", (request) => new Response(getRequestId(request))),
-      route("GET", "/shared", () => shared),
-      route("GET", "/forbidden", () => {
-        throw new HttpError(403);
+  const app = createApp(
+    (s) =>
+      s.scope("/", [requestLog({ logger })], (site) => {
+        site.get("/users/:id", (c) => new Response(getRequestId(c.request)));
+        site.get("/shared", () => shared);
+        site.get("/forbidden", () => {
+          throw new HttpError(403);
+        });
+        site.get("/broken", () => {
+          throw new Error("boom");
+        });
       }),
-      route("GET", "/broken", () => {
-        throw new Error("boom");
-      }),
-    ],
-  });
+    { logger },
+  );
   const call = (path: string, init?: RequestInit) =>
     app.fetch(new Request(`http://localhost${path}`, init));
   return { call, entries };

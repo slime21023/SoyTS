@@ -7,3 +7,6 @@ coverage/
 *.bun-build
 .env
 .dev-test/
+
+# 本機的原型，不提交
+router-prototype/

@@ -1,0 +1,117 @@
+// biome-ignore-all lint/suspicious/noExplicitAny: 隨機產生的 app 在型別上無法描述
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+import * as fc from "fast-check";
+import { createApp, type Scope } from "../src/app.ts";
+
+const RUNS = Number(process.env.RUNS ?? 1500);
+const TIMEOUT = 120_000;
+
+const join = (segs: string[]) => segs.map((x, i) => (x === ":" ? `/:p${i}` : `/${x}`)).join("");
+const guardIds = fc.uniqueArray(fc.nat(2), { maxLength: 3 });
+
+// 隨機產生 app。group 代表「同一組 guard 列在多條路由上」，scope 代表宣告前綴。
+type Item =
+  | { kind: "route"; path: string }
+  | { kind: "scope" | "group"; path: string; guards: number[]; items: Item[] };
+
+const { items } = fc.letrec<{ items: Item[]; item: Item }>((tie) => ({
+  items: fc.array(tie("item"), { minLength: 1, maxLength: 3, depthIdentifier: "app" }),
+  item: fc.oneof(
+    { depthIdentifier: "app", maxDepth: 3 },
+    fc.record({
+      kind: fc.constant("route" as const),
+      path: fc
+        .array(fc.constantFrom("a", "b", "admin", ":"), { maxLength: 2 })
+        .map((p) => join(p) || "/"),
+    }),
+    fc.record({
+      kind: fc.constantFrom("scope" as const, "scope" as const, "group" as const),
+      path: fc.constantFrom("/a", "/admin", "/:z"),
+      guards: guardIds,
+      items: tie("items"),
+    }),
+  ),
+}));
+
+test(
+  "任何建得起來的 app，受保護前綴底下的請求都經過它的 guard",
+  async () => {
+    const seen = { built: 0, refused: 0, guarded: 0 };
+    const requests = fc.array(fc.array(fc.constantFrom("a", "b", "admin", "z"), { maxLength: 4 }), {
+      minLength: 20,
+      maxLength: 20,
+    });
+    await fc.assert(
+      fc.asyncProperty(items, requests, async (items, paths) => {
+        let ran: number[] = [];
+        const guards = [0, 1, 2].map((id) => () => void ran.push(id));
+        const claims: { prefix: string[]; guards: number[] }[] = [];
+        let serial = 0;
+        // 一條路徑上的參數名稱不能重複。
+        const rename = (p: string) => p.replace(/:\w+/g, () => `:v${serial++}`);
+        const fill = (
+          s: Scope<any>,
+          list: Item[],
+          prefix: string,
+          outer: number[],
+          own: number[],
+        ) => {
+          for (const item of list) {
+            if (item.kind === "route") {
+              const steps = own.map((g) => guards[g]) as any;
+              s.get(rename(item.path), steps, () => new Response("handler"));
+            } else if (item.kind === "group") {
+              fill(s, item.items, prefix, outer, [...own, ...item.guards]);
+            } else {
+              const added = [...own, ...item.guards];
+              const full = prefix + item.path;
+              claims.push({ prefix: full.slice(1).split("/"), guards: [...outer, ...added] });
+              s.scope(rename(item.path), added.map((g) => guards[g]) as any, (inner: any) =>
+                fill(inner, item.items, full, [...outer, ...added], []),
+              );
+            }
+          }
+        };
+        let app: ReturnType<typeof createApp>;
+        try {
+          app = createApp((s) => fill(s, items, "", [], []));
+        } catch (error) {
+          assert.ok(
+            !(error instanceof TypeError),
+            `建立 app 時出現非預期的錯誤：${(error as Error).message}`,
+          );
+          seen.refused++;
+          return;
+        }
+        seen.built++;
+        for (const segs of paths) {
+          ran = [];
+          // 這些 app 沒有 POST 路由，所以也走到 405。
+          const response = await app.fetch(
+            new Request(`http://localhost/${segs.join("/")}`, {
+              method: segs.length % 2 ? "GET" : "POST",
+            }),
+          );
+          assert.ok(response.status < 500);
+          for (const { prefix, guards } of claims) {
+            const under =
+              prefix.length <= segs.length && prefix.every((x, i) => x[0] === ":" || x === segs[i]);
+            if (!under) continue;
+            if (guards.length) seen.guarded++;
+            assert.ok(
+              guards.every((g) => ran.includes(g)),
+              `/${segs.join("/")} 跳過了 /${prefix.join("/")} 的 guard`,
+            );
+          }
+        }
+      }),
+      { numRuns: RUNS },
+    );
+    console.log(
+      `apps: ${seen.built} 建成，${seen.refused} 拒絕；檢查 ${seen.guarded} 個受保護請求`,
+    );
+    assert.ok(Math.min(seen.built, seen.refused, seen.guarded) > RUNS / 10);
+  },
+  TIMEOUT,
+);

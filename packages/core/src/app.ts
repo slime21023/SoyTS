@@ -1,4 +1,3 @@
-import { addRoute, compareRoutes, createRouter, findRoute, type InferRouteParams } from "rou3";
 import { getClientAddress, setClientAddress } from "./client-address.ts";
 import { HttpError, toProblemResponse } from "./errors.ts";
 import {
@@ -10,148 +9,301 @@ import {
   until,
 } from "./limits.ts";
 import type { Logger } from "./logger.ts";
-import { type AnyMiddleware, type Context, type Middleware, runMiddleware } from "./middleware.ts";
+import { type AnyStep, type Guard, type Reserved, run, type Wrap } from "./pipeline.ts";
 import { getRequestId } from "./request-id.ts";
-import { matchedRoutes } from "./request-log.ts";
 import { withDefaultHeaders } from "./response-headers.ts";
+import { type AuditedRoute, audit, auditScopes, type Zone } from "./router/audit.ts";
+import { checkMethod, dispatch } from "./router/dispatch.ts";
+import { createMatcher } from "./router/matcher.ts";
+import { canonicalPath, pathOf } from "./router/path.ts";
+import { type Params, parsePattern } from "./router/pattern.ts";
+import { buildTries } from "./router/trie.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
   fetch(request: Request): Response | Promise<Response>;
 }
 
-export type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
-
-export type Params = Record<string, string | undefined>;
-
-export type Handler<P = Params, C = object> = (
-  request: Request,
-  params: P,
-  context: C,
-) => Response | Promise<Response>;
-
-export interface Route {
-  method: Method;
-  path: string;
-  handler: Handler;
-  middleware: readonly AnyMiddleware[];
-  limits: Partial<Limits>;
+/** 每個步驟和 handler 都拿得到的資料。 */
+export interface Base {
+  request: Request;
+  params: object;
+  /** 用戶端離線或超過時限時中止。傳給 fetch 和資料庫查詢。 */
+  signal: AbortSignal;
+  /** 比對到的路由樣式，例如 `/users/:id`。統計時用它，不要用路徑。 */
+  route: string | undefined;
+  requestId: string;
+  /** 直接連線到伺服器的位址，adapter 沒有提供時是 undefined。 */
+  clientAddress: string | undefined;
 }
 
-export interface RouteOptions<M extends readonly AnyMiddleware[] = readonly AnyMiddleware[]>
-  extends Partial<Limits> {
-  /** 只包住這條路由，在全域 middleware 之後、handler 之前依陣列順序執行。 */
-  middleware?: M;
+/** 一個步驟交給後面的資料。 */
+type Adds<S> = S extends { around(c: never, next: (add: infer A) => Promise<Response>): unknown }
+  ? A extends object
+    ? A
+    : unknown
+  : S extends (c: never) => infer Out
+    ? // biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有回傳值的寫法可以通過
+      [Exclude<Awaited<Out>, undefined | void>] extends [never]
+      ? unknown
+      : // biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有回傳值的寫法可以通過
+        Exclude<Awaited<Out>, undefined | void>
+    : unknown;
+
+/**
+ * 經過步驟 S 之後的 c。拆檔的模組用它宣告自己需要什麼：
+ * `Scope<Context<Base, [typeof requireUser]>>`。
+ */
+export type Context<C, S extends readonly unknown[]> = S extends readonly [infer H, ...infer T]
+  ? Context<C & Adds<H>, T>
+  : C;
+
+/** 每個步驟只能讀前面步驟提供的資料。 */
+type Checked<C, S extends readonly unknown[]> = number extends S["length"]
+  ? // TypeScript 還在推導時，S 的元素是 unknown。
+    unknown extends S[number]
+    ? unknown
+    : readonly AnyStep[]
+  : Readonly<InOrder<C, S>>;
+type InOrder<C, S extends readonly unknown[]> = S extends readonly [infer H, ...infer T]
+  ? [Allowed<C, H>, ...InOrder<C & Adds<H>, T>]
+  : [];
+type Allowed<C, H> = H extends { around(c: infer Needs, next: never): unknown }
+  ? C extends Needs
+    ? H
+    : Wrap<C, never>
+  : H extends (c: never) => infer Out
+    ? [Extract<Awaited<Out>, Response | Error>] extends [never]
+      ? H extends Guard<C>
+        ? [Extract<keyof Adds<H>, Reserved>] extends [never]
+          ? H
+          : "步驟不可覆蓋框架提供的欄位"
+        : Explain<C, H>
+      : "要拒絕請求請丟出 HttpError，不要回傳 Response"
+    : Guard<C>;
+
+/** 說出缺了什麼，否則編譯器只會印出一長串不相容的函式型別。 */
+type Explain<C, H> = H extends (c: infer Need) => unknown
+  ? [Exclude<keyof Need, keyof C>] extends [never]
+    ? Need extends { params: infer P }
+      ? C extends { params: infer Q }
+        ? [Exclude<keyof P, keyof Q>] extends [never]
+          ? Guard<C>
+          : `這條路徑沒有參數 :${Extract<Exclude<keyof P, keyof Q>, string>}`
+        : Guard<C>
+      : Guard<C>
+    : `前面的步驟沒有提供 c.${Extract<Exclude<keyof Need, keyof C>, string>}，檢查步驟的順序`
+  : Guard<C>;
+
+export interface RouteOptions extends Partial<Limits> {
+  /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */
+  bypasses?: readonly string[];
+}
+
+export type Handler<C, P extends string> = (
+  c: C & { params: Params<P> },
+) => Response | Promise<Response>;
+
+/** 註冊一條路由，path 和 handler 之間可以列出只屬於它的步驟。 */
+export interface Verb<C> {
+  <const P extends string>(path: P, handler: Handler<C, P>, options?: RouteOptions): void;
+  <const P extends string, const S extends readonly unknown[]>(
+    path: P,
+    steps: S & Checked<C & { params: Params<P> }, S>,
+    handler: Handler<Context<C & { params: Params<P> }, S>, P>,
+    options?: RouteOptions,
+  ): void;
+}
+
+export interface Scope<C> {
+  get: Verb<C>;
+  post: Verb<C>;
+  put: Verb<C>;
+  patch: Verb<C>;
+  delete: Verb<C>;
+  /** 其他方法。 */
+  on(method: string): Verb<C>;
+  /**
+   * 宣告一個前綴：任何可能回應它底下路徑的路由，都必須具備這些 guard，否則建立 app 時報錯。
+   * 前綴底下的 404 與 405 也會經過這些步驟。`/` 代表整個網站。
+   */
+  scope<const P extends string, const S extends readonly unknown[]>(
+    prefix: P,
+    steps: S & Checked<C & { params: Params<P> }, S>,
+    build: (scope: Scope<Context<C & { params: Params<P> }, S>>) => void,
+  ): void;
 }
 
 export interface AppOptions extends Partial<Limits> {
-  routes: readonly Route[];
-  /**
-   * 依陣列順序由外往內包住每個請求，包含找不到路由的請求。
-   * 不能提供 context，要交資料給 handler 的 middleware 掛在路由上。
-   */
-  middleware?: readonly Middleware[];
   logger?: Logger;
 }
 
-/** 宣告一條路由。params 的型別由 path 推導，context 由 middleware 推導。 */
-export function route<const Path extends string>(
-  method: Method,
-  path: Path,
-  handler: Handler<InferRouteParams<Path>>,
-): Route;
-// options 要排在 handler 前面：TypeScript 由左到右推導，
-// 先看到 middleware，handler 才拿得到 context 的型別。M 不可加預設值，
-// 否則直接寫在陣列裡的泛型工廠（validateBody(schema)）推導不出來。
-export function route<const Path extends string, const M extends readonly AnyMiddleware[]>(
-  method: Method,
-  path: Path,
-  options: RouteOptions<M>,
-  handler: Handler<InferRouteParams<Path>, NoInfer<Context<M>>>,
-): Route;
-export function route(method: Method, path: string, second: unknown, third?: unknown): Route {
-  const handler = (third ?? second) as Handler;
-  const options = third === undefined ? {} : (second as RouteOptions);
-  const { middleware = [], ...limits } = options;
-  return { method, path, handler, middleware, limits };
+interface Endpoint {
+  steps: readonly AnyStep[];
+  handler: (c: never) => Response | Promise<Response>;
+  route?: string;
+  limits: Partial<Limits>;
 }
 
-export function createApp({
-  routes,
-  middleware = [],
-  logger = console,
-  maxBodyBytes = defaultLimits.maxBodyBytes,
-  timeoutMs = defaultLimits.timeoutMs,
-}: AppOptions): App {
-  const appLimits: Limits = { maxBodyBytes, timeoutMs };
-  assertLimits(appLimits);
-  const router = createRouter<Route>();
-  for (const [index, item] of routes.entries()) {
-    const { method, path } = item;
-    const duplicate = routes
-      .slice(0, index)
-      .find((other) => other.method === method && compareRoutes(other.path, path) === "equal");
-    if (duplicate) throw new Error(`路由重複：${method} ${duplicate.path} 與 ${path}`);
-    assertLimits({ ...appLimits, ...item.limits });
-    addRoute(router, method, path, item);
-  }
+/** "/" 代表前綴本身，"" 是整個網站的前綴。 */
+function join(prefix: string, path: string): string {
+  if (path[0] !== "/") throw new SyntaxError(`"${path}" 必須以 "/" 開頭`);
+  return path === "/" ? prefix : prefix + path;
+}
+
+const guardsOf = (steps: readonly AnyStep[]) => steps.filter((step) => typeof step === "function");
+
+/** scope 底下剩餘的路徑。步驟看到的參數不包含它。 */
+const rest = "$rest";
+
+/** 前綴本身和它底下的一切。 */
+const region = (prefix: string) => (prefix ? [prefix, `${prefix}/*${rest}`] : [`/*${rest}`]);
+
+export function createApp(
+  build: (app: Scope<Base>) => void,
+  {
+    logger = console,
+    maxBodyBytes = defaultLimits.maxBodyBytes,
+    timeoutMs = defaultLimits.timeoutMs,
+  }: AppOptions = {},
+): App {
+  const defaults: Limits = { maxBodyBytes, timeoutMs };
+  assertLimits(defaults);
+
+  const routes: { method: string; path: string; endpoint: Endpoint }[] = [];
+  const audited: AuditedRoute[] = [];
+  const scopes: (Zone & { steps: readonly AnyStep[] })[] = [];
+
+  // 型別檢查在 Scope 的宣告上完成，這裡只負責收集。
+  const open = (prefix: string, inherited: readonly AnyStep[]): Scope<Base> => {
+    const on = (method: string) => {
+      checkMethod(method);
+      return (local: string, ...args: unknown[]) => {
+        const own = (Array.isArray(args[0]) ? args.shift() : []) as AnyStep[];
+        const [handler, options = {}] = args as [Endpoint["handler"], RouteOptions?];
+        const { bypasses = [], ...limits } = options;
+        const path = join(prefix, local) || "/";
+        const steps = [...inherited, ...own];
+        assertLimits({ ...defaults, ...limits });
+        routes.push({ method, path, endpoint: { steps, handler, route: path, limits } });
+        audited.push({
+          label: `${method} ${path}`,
+          pattern: parsePattern(path),
+          guards: guardsOf(steps),
+          bypasses,
+        });
+      };
+    };
+    const scope = (
+      local: string,
+      added: readonly AnyStep[],
+      inner: (s: Scope<Base>) => void,
+    ): void => {
+      const path = join(prefix, local);
+      const { segs, wild } = path ? parsePattern(path) : { segs: [], wild: false };
+      if (wild || path.endsWith("/")) throw new SyntaxError(`scope 前綴 "${path}" 不合法`);
+      if (scopes.some((s) => JSON.stringify(s.prefix) === JSON.stringify(segs))) {
+        throw new SyntaxError(`前綴 "${path || "/"}" 被宣告了兩次`);
+      }
+      const steps = [...inherited, ...added];
+      scopes.push({ label: path || "/", prefix: segs, guards: guardsOf(steps), steps });
+      inner(open(path, steps));
+    };
+    return {
+      on,
+      get: on("GET"),
+      post: on("POST"),
+      put: on("PUT"),
+      patch: on("PATCH"),
+      delete: on("DELETE"),
+      scope,
+    } as unknown as Scope<Base>;
+  };
+
+  build(open("", []));
+
+  const match = createMatcher(
+    buildTries(routes),
+    routes.map((item) => item.endpoint),
+  );
   const methods = [...new Set(routes.map((item) => item.method))];
+  audit(audited, scopes);
 
-  const match = (method: string, path: string) =>
-    findRoute(router, method, path) ??
-    (method === "HEAD" ? findRoute(router, "GET", path) : undefined);
+  const regions = scopes.flatMap(({ label, guards, steps }) =>
+    region(label === "/" ? "" : label).map((path) => ({ label, guards, steps, path })),
+  );
+  auditScopes(regions.map((item) => ({ ...item, pattern: parsePattern(item.path) })));
+  const findScope = createMatcher(
+    buildTries(regions.map(({ path }) => ({ method: "", path }))),
+    regions.map((item) => item.steps),
+  );
+  const siteSteps = scopes.find((s) => s.prefix.length === 0)?.steps ?? [];
 
-  async function dispatch(
-    request: Request,
-    pathname: string,
-    found: ReturnType<typeof match>,
-    limits: Limits,
-  ): Promise<Response> {
-    if (found) {
-      const params = decodeParams(found.params ?? {});
-      if (params === undefined) {
-        return toProblemResponse(new HttpError(400, { detail: "路徑的編碼格式錯誤" }));
-      }
-      // 宣告的長度已經超過就不必等 handler 去讀。
-      if (Number(request.headers.get("content-length") ?? 0) > limits.maxBodyBytes) {
-        throw bodyTooLarge(limits.maxBodyBytes);
-      }
-      const { handler, middleware } = found.data;
-      return await runMiddleware(
-        middleware,
-        request,
-        async (context) => await handler(request, params, context),
-      );
+  /** 決定由哪些步驟和 handler 回應，沒有路由符合時也一樣。 */
+  function resolve(
+    method: string,
+    path: string | undefined,
+  ): { endpoint: Endpoint; params: Record<string, string> } {
+    const reject = (steps: readonly AnyStep[], error: HttpError): Endpoint => ({
+      steps,
+      limits: {},
+      handler: () => {
+        throw error;
+      },
+    });
+    if (path === undefined) {
+      const error = new HttpError(400, { detail: "網址路徑的寫法不合法" });
+      return { endpoint: reject(siteSteps, error), params: {} };
     }
-    const allowed = methods.filter((method) => findRoute(router, method, pathname));
-    if (allowed.length === 0) return toProblemResponse(new HttpError(404));
-    if (allowed.includes("GET") && !allowed.includes("HEAD")) allowed.push("HEAD");
-    return toProblemResponse(new HttpError(405, { headers: { allow: allowed.join(", ") } }));
+    const found = dispatch(match, methods, method, path);
+    if (found.kind === "handle") {
+      return { endpoint: found.match.handler, params: found.match.params };
+    }
+
+    const scope = findScope("", path);
+    const { [rest]: _, ...params } = scope?.params ?? {};
+    const steps = scope?.handler ?? [];
+    if (found.kind === "notFound") return { endpoint: reject(steps, new HttpError(404)), params };
+
+    const headers = { allow: found.allow.join(", ") };
+    const endpoint: Endpoint =
+      found.kind === "describe"
+        ? { steps, limits: {}, handler: () => new Response(null, { status: 204, headers }) }
+        : reject(steps, new HttpError(405, { headers }));
+    return { endpoint, params };
   }
 
   return {
     async fetch(original) {
-      const { pathname } = new URL(original.url);
-      // 全域 middleware 之前就要比對路由，才知道套用哪一組限制。
-      const found = match(original.method, pathname);
-      const limits = { ...appLimits, ...found?.data.limits };
+      const path = canonicalPath(pathOf(original.url));
+      // 比對要在建立 request 之前，才知道套用哪一組限制。
+      const { endpoint, params } = resolve(original.method, path);
+      const limits = { ...defaults, ...endpoint.limits };
       const { request, deadline, clear } = limitRequest(original, limits);
-      if (found) matchedRoutes.set(request, found.data.path);
-      const address = getClientAddress(original);
-      if (address !== undefined) setClientAddress(request, address);
+      const clientAddress = getClientAddress(original);
+      if (clientAddress !== undefined) setClientAddress(request, clientAddress);
+
+      const c = {
+        request,
+        params,
+        signal: request.signal,
+        route: endpoint.route,
+        requestId: getRequestId(request),
+        clientAddress,
+      };
+      // 宣告的長度已經超過就不必等 handler 去讀。
+      const precheck = () => {
+        if (Number(request.headers.get("content-length") ?? 0) > limits.maxBodyBytes) {
+          throw bodyTooLarge(limits.maxBodyBytes);
+        }
+      };
 
       let response: Response;
       try {
-        // 內層讓全域 middleware（例如請求 log）拿得到逾時錯誤。
-        // 外層處理全域 middleware 自己卡住的情況。
-        response = await until(
-          () =>
-            runMiddleware(middleware, request, () =>
-              until(() => dispatch(request, pathname, found, limits), deadline),
-            ),
-          deadline,
-          { yieldFirst: true },
-        );
+        const chain = { steps: endpoint.steps, handler: endpoint.handler, precheck, deadline };
+        // wrap 自己卡住時由這一層回應。
+        response = await until(() => run(chain, c), deadline, { yieldFirst: true });
+        if (!(response instanceof Response)) throw new TypeError("handler 必須回傳 Response");
       } catch (error) {
         response = toProblemResponse(error);
         // 4xx 是用戶端的問題，不寫 log。
@@ -159,27 +311,19 @@ export function createApp({
           // 不記完整網址，query string 常帶 token。
           logger.error("請求處理失敗", {
             error,
-            requestId: getRequestId(request),
+            requestId: c.requestId,
             method: request.method,
-            path: pathname,
+            path: path ?? "(不合法)",
           });
         }
       } finally {
         clear();
       }
       response = withDefaultHeaders(request, response);
-      return request.method === "HEAD" ? new Response(null, response) : response;
+      if (request.method !== "HEAD") return response;
+      // HEAD 沒有 body，串流要取消，否則來源不會停。
+      response.body?.cancel().catch(() => {});
+      return new Response(null, response);
     },
   };
-}
-
-/** rou3 不解碼參數。編碼格式錯誤時回傳 undefined。 */
-function decodeParams(params: Record<string, string>): Params | undefined {
-  try {
-    return Object.fromEntries(
-      Object.entries(params).map(([name, value]) => [name, decodeURIComponent(value)]),
-    );
-  } catch {
-    return undefined;
-  }
 }

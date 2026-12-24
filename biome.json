@@ -25,6 +25,6 @@
     }
   ],
   "files": {
-    "includes": ["**", "!**/*.md"]
+    "includes": ["**", "!**/*.md", "!**/generated.cjs", "!router-prototype"]
   }
 }

@@ -20,10 +20,11 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
+    "bignumber.js": "^11.1.5",
+    "fast-check": "^5.0.1",
     "typescript": "catalog:"
   },
   "dependencies": {
-    "croner": "^11.2.0",
-    "rou3": "^1.0.0"
+    "croner": "^11.2.0"
   }
 }

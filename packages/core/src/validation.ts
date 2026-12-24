@@ -1,5 +1,4 @@
 import { HttpError, ValidationError, type ValidationIssue } from "./errors.ts";
-import type { Middleware } from "./middleware.ts";
 import type { InferOutput, SchemaIssue, StandardSchemaV1 } from "./standard-schema.ts";
 
 /** 用 schema 驗證一個值。失敗時丟出 ValidationError。 */
@@ -12,29 +11,31 @@ export async function validate<S extends StandardSchemaV1>(
   throw new ValidationError(result.issues.map(describe));
 }
 
-/** 讀取並驗證 JSON body，以 context.body 交給 handler。大小上限由路由的 maxBodyBytes 決定。 */
-export function validateBody<S extends StandardSchemaV1>(
-  schema: S,
-): Middleware<{ body: InferOutput<S> }> {
-  return async (request, next) => {
-    const body = await validate(schema, await readJson(request));
-    return await next({ body });
+/** 讀取並驗證 JSON body，加進 c.body。大小上限由路由的 maxBodyBytes 決定。 */
+export function body<S extends StandardSchemaV1>(schema: S) {
+  return async function body(c: { request: Request }): Promise<{ body: InferOutput<S> }> {
+    return { body: await validate(schema, await readJson(c.request)) };
   };
 }
 
-/** 驗證 query string，以 context.query 交給 handler。重複出現的名稱會是陣列。 */
-export function validateQuery<S extends StandardSchemaV1>(
-  schema: S,
-): Middleware<{ query: InferOutput<S> }> {
-  return async (request, next) => {
-    const search = new URL(request.url).searchParams;
+/** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
+export function query<S extends StandardSchemaV1>(schema: S) {
+  return async function query(c: { request: Request }): Promise<{ query: InferOutput<S> }> {
+    const search = new URL(c.request.url).searchParams;
     const values = Object.fromEntries(
       [...new Set(search.keys())].map((name) => {
         const all = search.getAll(name);
         return [name, all.length === 1 ? all[0] : all];
       }),
     );
-    return await next({ query: await validate(schema, values) });
+    return { query: await validate(schema, values) };
+  };
+}
+
+/** 驗證路徑參數，加進 c.pathParams。c.params 仍是原本的字串。 */
+export function pathParams<S extends StandardSchemaV1>(schema: S) {
+  return async function pathParams(c: { params: object }): Promise<{ pathParams: InferOutput<S> }> {
+    return { pathParams: await validate(schema, c.params) };
   };
 }
 

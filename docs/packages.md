@@ -4,7 +4,7 @@
 
 | 套件                  | 內容                                      | 可用的 API       | 可相依的內部套件           |
 | --------------------- | ----------------------------------------- | ---------------- | -------------------------- |
-| `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `rou3`、`croner`） |
+| `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `croner`）         |
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
 | `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
@@ -23,12 +23,7 @@
 
 同時符合三點才收：框架靠它運作、實作確實會替換、只用 Web API 就能表達。
 
-- 路由用 `rou3` 實作。handler 需要的相依物件在 `app.ts` 用參數傳入，沒有容器，也沒有 context 物件。
-- middleware 分全域（`createApp`）與單一路由（`route`）兩層，全域的在外層。受保護的路由在宣告上就看得出來。
-- middleware 用 `Middleware<Add>` 宣告它提供的資料，呼叫 `next(add)` 交給後續。handler 的第三個參數型別由該路由的 middleware 推導。
-  - 全域 middleware 不提供資料。
-  - middleware 之間的順序依賴，型別檢查不出來。
-  - 多條路由共用一組 middleware 時，陣列要加 `as const`。
+- 路由、組裝和步驟的寫法見 [api.md](api.md)。路由比對在 `src/router/`，有 `spec/` 的 Dafny 規格。
 - 生命週期是 `start` / `stop`。啟動依陣列順序，關閉反向。
 - 資料庫、快取、佇列的 interface 由 app 自己定義。
 
@@ -36,9 +31,8 @@
 
 - 要回錯誤時丟出 `HttpError`。回應是 RFC 9457 的 `application/problem+json`。
 - 其他錯誤一律回 500，不附細節。5xx 寫進 log，4xx 不寫。
-- middleware 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
-- 驗證接受任何 Standard Schema 工具。body 與 query 用 `validateBody`、`validateQuery`，路徑參數在 handler 裡用 `validate`。
-- 寫法是 `route(method, path, { middleware }, handler)`。middleware 排在 handler 前面，型別才推導得出來。
+- `wrap` 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
+- 驗證接受任何 Standard Schema 工具：`body`、`query`、`pathParams`。
 
 ## 設定與啟動
 
@@ -50,14 +44,14 @@
 
 ## 可觀測性
 
-- 每個回應都有 `X-Request-ID`，用 `getRequestId(request)` 取得。請求帶了格式正確的值就沿用，所以它只能用來追查，不能當成可信的識別。
-- 請求 log 要掛上 `requestLog()` 才有。記路徑和路由樣式，不記 query string、header 和 body。
+- 每個回應都有 `X-Request-ID`，handler 用 `c.requestId`，只有 `request` 的地方用 `getRequestId(request)`。請求帶了格式正確的值就沿用，所以它只能用來追查，不能當成可信的識別。
+- 請求 log 要把 `requestLog()` 放進 `scope("/", …)` 才有。記路徑和路由樣式，不記 query string、header 和 body。
 - `createJsonLogger()` 每筆輸出一行 JSON。預設的 logger 是 `console`。
 - 深層的程式要帶請求 ID 時，由 handler 往下傳。`core` 不使用 `AsyncLocalStorage`。
 
 ## 安全預設
 
-- 每個請求的 body 上限 1 MiB，超過回 413。路由 middleware 與 handler 要在 30 秒內回應，否則回 503。用 `createApp` 或個別路由的 `maxBodyBytes`、`timeoutMs` 調整。
+- 每個請求的 body 上限 1 MiB，超過回 413。步驟與 handler 要在 30 秒內回應，否則回 503。用 `createApp` 或個別路由的 `maxBodyBytes`、`timeoutMs` 調整。
 - 逾時只中止 `request.signal`，沒有使用它的程式仍會跑完。開始回應之後不計時。
 - 回應預設帶 `X-Content-Type-Options: nosniff`。
 - adapter 拒絕不合法的 `Host`。
@@ -95,6 +89,8 @@
 
 - `bun run check`：Biome 禁止 `core` 匯入 Node.js 模組，`scripts/check-boundaries.ts` 檢查相依方向。
 - `bun run typecheck`：`core` 以 `types: []` 編譯，用到 `Bun` 或 `process` 會失敗。
+- `core/test/router/`：路由比對、路徑正規化、稽核的行為和 Dafny 規格逐一比對（`fast-check`，`RUNS` 可加大）。
+- `sh scripts/verify-spec.sh`：驗證規格，需要 Dafny 4.11。改了規格後用 `sh scripts/build-oracle.sh` 重新產生測試用的標準答案。CI 會檢查兩者一致。
 
 ## `soyts` 指令
 

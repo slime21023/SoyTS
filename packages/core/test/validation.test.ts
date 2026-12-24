@@ -1,15 +1,12 @@
 import { expect, test } from "bun:test";
 import {
+  body,
   createApp,
   HttpError,
   type Logger,
-  type Middleware,
-  route,
+  query,
   type StandardSchemaV1,
-  toProblemResponse,
   validate,
-  validateBody,
-  validateQuery,
 } from "../src/index.ts";
 
 type User = { name: string };
@@ -35,38 +32,23 @@ const anything: StandardSchemaV1<unknown, Record<string, unknown>> = {
 const logged: string[] = [];
 const logger: Logger = { info() {}, warn() {}, error: (message) => logged.push(message) };
 
-const app = createApp({
-  logger,
-  routes: [
-    route(
-      "POST",
-      "/users",
-      {
-        maxBodyBytes: 32,
-        middleware: [validateBody(userSchema)],
-      },
-      (_request, _params, { body }) => new Response(body.name),
-    ),
-    route(
-      "GET",
-      "/search",
-      {
-        middleware: [validateQuery(anything)],
-      },
-      (_request, _params, { query }) => Response.json(query),
-    ),
-    route("GET", "/users/:id", async (_request, params) => {
-      await validate(userSchema, params);
+const app = createApp(
+  (s) => {
+    s.post("/users", [body(userSchema)], (c) => new Response(c.body.name), { maxBodyBytes: 32 });
+    s.get("/search", [query(anything)], (c) => Response.json(c.query));
+    s.get("/users/:id", async (c) => {
+      await validate(userSchema, c.params);
       return new Response();
-    }),
-    route("GET", "/missing", () => {
+    });
+    s.get("/missing", () => {
       throw new HttpError(404, { detail: "找不到使用者", extensions: { id: 7, status: 200 } });
-    }),
-    route("GET", "/down", () => {
+    });
+    s.get("/down", () => {
       throw new HttpError(503, { cause: new Error("secret") });
-    }),
-  ],
-});
+    });
+  },
+  { logger },
+);
 
 const post = (body: BodyInit, contentType = "application/json") =>
   app.fetch(
@@ -140,40 +122,16 @@ test("5xx 寫 log，cause 不回給用戶端", async () => {
   expect(logged).toHaveLength(1);
 });
 
-test("middleware 可以轉換領域錯誤", async () => {
-  class Conflict extends Error {}
-  const mapErrors: Middleware = async (_request, next) => {
-    try {
-      return await next();
-    } catch (error) {
-      if (error instanceof Conflict) return toProblemResponse(new HttpError(409));
-      throw error;
-    }
-  };
-  const mapped = createApp({
-    middleware: [mapErrors],
-    routes: [
-      route("GET", "/", () => {
-        throw new Conflict();
-      }),
-    ],
-  });
-  expect((await mapped.fetch(new Request("http://localhost/"))).status).toBe(409);
-});
-
 test("HttpError 只接受 4xx 與 5xx", () => {
   expect(() => new HttpError(200)).toThrow(RangeError);
 });
 
 // 以下只做型別檢查，不會執行。
 export function typeChecks() {
-  const middleware = [validateBody(userSchema), validateQuery(anything)] as const;
-  route("POST", "/", { middleware }, (_request, _params, { body, query }) =>
-    Response.json([body.name, query.q]),
-  );
-
-  route("POST", "/", { middleware: [validateBody(userSchema)] }, (_r, _p, context) => {
-    // @ts-expect-error body 的型別來自 schema，沒有 missing
-    return Response.json(context.body.missing);
+  createApp((s) => {
+    s.post("/", [body(userSchema)], (c) => {
+      // @ts-expect-error body 的型別來自 schema，沒有 missing
+      return Response.json(c.body.missing);
+    });
   });
 }

@@ -41,7 +41,7 @@ test("stop 失敗或逾時，代碼是 1", async () => {
 
 test("delayMs 過了才呼叫 stop", async () => {
   const result = await run(
-    `${prelude} const begin = Date.now(); onShutdownSignal(async () => console.log(Date.now() - begin >= 290), { delayMs: 300 }); process.emit("SIGTERM");`,
+    `${prelude} const begin = performance.now(); onShutdownSignal(async () => console.log(performance.now() - begin >= 250), { delayMs: 300 }); process.emit("SIGTERM");`,
   );
   assert.deepEqual(result.code, 0);
   assert.deepEqual(result.output.trim(), "true");

@@ -41,3 +41,19 @@ jobs:
 
       # 建置範例映像並實際啟動與關閉。
       - run: bash scripts/smoke-container.sh
+
+  spec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安裝 Dafny
+        run: |
+          gh release download v4.11.0 --repo dafny-lang/dafny --pattern 'dafny-4.11.0-x64-ubuntu-*.zip' --output "$RUNNER_TEMP/dafny.zip"
+          unzip -q "$RUNNER_TEMP/dafny.zip" -d "$RUNNER_TEMP"
+          echo "DAFNY=$RUNNER_TEMP/dafny/dafny" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - run: sh scripts/verify-spec.sh

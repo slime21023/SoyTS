@@ -5,7 +5,6 @@ import {
   type Lifecycle,
   type Logger,
   requestLog,
-  route,
 } from "@soyts/core";
 import type { Config } from "./config.ts";
 
@@ -36,17 +35,20 @@ const dailyReport = (logger: Logger): Job => ({
 /** 在這裡組裝 app。不碰特定平台，所以換運行時不必改。 */
 export function assemble(config: Config, logger: Logger) {
   const counter = createMemoryCounter();
-  const app = createApp({
-    logger,
-    middleware: [requestLog({ logger })],
-    routes: [
-      route("GET", "/", () => new Response("hello from SoyTS")),
-      route("GET", "/health", () => new Response("ok")),
-      route("GET", "/hello/:name", (_request, { name }) => {
-        return new Response(`${config.GREETING}, ${name} (${counter.next(name)})`);
-      }),
-    ],
-  });
+  const app = createApp(
+    (routes) => {
+      // scope("/") 底下的每個請求都會經過這些步驟，包含找不到路由的請求。
+      routes.scope("/", [requestLog({ logger })], (site) => {
+        site.get("/", () => new Response("hello from SoyTS"));
+        site.get("/health", () => new Response("ok"));
+        site.get("/hello/:name", (c) => {
+          const { name } = c.params;
+          return new Response(`${config.GREETING}, ${name} (${counter.next(name)})`);
+        });
+      });
+    },
+    { logger },
+  );
   // 依啟動順序排列，關閉時反向。
   const parts: Lifecycle[] = [counter];
   if (config.RUN_JOBS) parts.push(createScheduler([dailyReport(logger)], { logger }));

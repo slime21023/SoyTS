@@ -6,14 +6,12 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import {
   type App,
+  body,
   createApp,
-  getClientAddress,
   type Logger,
-  route,
   type ServeOptions,
   type Server,
   type StandardSchemaV1,
-  validateBody,
 } from "@soyts/core";
 
 export type CreateServer = (app: App, options: ServeOptions) => Server;
@@ -75,14 +73,12 @@ function pendingApp(handle: (request: Request) => Promise<Response>) {
 const anything: StandardSchemaV1 = {
   "~standard": { version: 1, vendor: "conformance", validate: (value) => ({ value }) },
 };
-const limited = createApp({
-  logger: silent,
-  routes: [
-    route("POST", "/", { maxBodyBytes: 1024, middleware: [validateBody(anything)] }, () => {
-      return new Response();
-    }),
-  ],
-});
+const limited = createApp(
+  (s) => {
+    s.post("/", [body(anything)], () => new Response(), { maxBodyBytes: 1024 });
+  },
+  { logger: silent },
+);
 
 // 分塊傳送沒有 Content-Length，伺服器讀到一半才發現超過上限。
 function chunked(chunks: number): ReadableStream<Uint8Array> {
@@ -182,9 +178,7 @@ export const cases: readonly Case[] = [
   {
     name: "提供用戶端位址，經過 createApp 仍拿得到",
     run: (createServer) => {
-      const app = createApp({
-        routes: [route("GET", "/", (incoming) => new Response(getClientAddress(incoming)))],
-      });
+      const app = createApp((s) => s.get("/", (c) => new Response(c.clientAddress)));
       return serving(
         createServer,
         app,
