@@ -60,7 +60,7 @@ const requireUserWith = (db: Database) =>
   };
 ```
 
-- 回傳純物件會併入 `c`，沒有回傳值表示放行。
+- 回傳純物件會併入 `c`，沒有回傳值表示放行。帶有自己的 `__proto__` 時（例如直接回傳 `JSON.parse` 的結果）會被拒絕。
 - **拒絕請求一律丟出錯誤**，轉址也是（`new HttpError(302, { headers: { location } })`，沒有 `location` 會丟錯誤）。回傳 `Response` 編譯不會過。
 - 參數型別寫出需要什麼，例如 `{ user: User; params: { id: string } }`。順序寫反或缺少前置步驟時編譯失敗。
 - 共用的 guard 寫成具名函式並標註參數型別。只用一次的可以內嵌：`.use((c) => …)`，型別會自動推導。

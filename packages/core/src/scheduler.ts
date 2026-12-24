@@ -37,7 +37,7 @@ export function createScheduler(
   });
 
   const timers = new Map<Job, ReturnType<typeof setTimeout>>();
-  const running = new Set<Promise<void>>();
+  const running = new Map<Job, Promise<void>>();
   // 有值代表排程中。每次啟動用新的一個。
   let current: AbortController | undefined;
 
@@ -51,12 +51,14 @@ export function createScheduler(
       else fire();
     };
     const fire = () => {
+      // 關閉逾時後重新啟動，上一次的執行可能還沒結束。略過這個時間點。
+      if (running.has(job)) return arm(job, schedule, controller);
       const work = execute(job, controller.signal).finally(() => {
-        running.delete(work);
+        running.delete(job);
         // 跑完才排下一次，所以不會重疊。已經關閉或重新啟動就不再排。
         if (current === controller) arm(job, schedule, controller);
       });
-      running.add(work);
+      running.set(job, work);
     };
     wait();
   }
@@ -89,7 +91,7 @@ export function createScheduler(
         };
         if (signal.aborted) abort();
         else signal.addEventListener("abort", abort, { once: true });
-        void Promise.all(running).then(() => {
+        void Promise.all(running.values()).then(() => {
           signal.removeEventListener("abort", abort);
           resolve();
         });

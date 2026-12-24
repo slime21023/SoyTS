@@ -16,6 +16,8 @@ export function bestEffortStop(
         if (limit.aborted) reject(limit.reason);
         else limit.addEventListener("abort", () => reject(limit.reason), { once: true });
       });
+      // stop 同步丟出錯誤時不會走到 race，之後的中止就沒有人接住。
+      aborted.catch(() => {});
       try {
         await Promise.race([part.stop?.(limit), aborted]);
       } catch (error) {

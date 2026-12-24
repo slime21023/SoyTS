@@ -45,6 +45,10 @@ function merge(c: object, added: unknown, from: string): void {
   for (const key of reserved) {
     if (key in (added as object)) throw new TypeError(`${from} 不可覆蓋 c.${key}`);
   }
+  // JSON.parse 的結果可以有自己的 __proto__，合併時會換掉 c 的原型。
+  if (Object.hasOwn(added as object, "__proto__")) {
+    throw new TypeError(`${from} 不可交出 __proto__`);
+  }
   Object.assign(c, added);
 }
 

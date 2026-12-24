@@ -3,7 +3,7 @@ export interface HttpErrorOptions {
   detail?: string;
   /** 錯誤類型的 URI。省略時是 about:blank。 */
   type?: string;
-  /** 回應裡的額外欄位。 */
+  /** 回應裡的額外欄位，要能轉成 JSON。BigInt 會寫成字串，無法轉換時整組省略。 */
   extensions?: Record<string, unknown>;
   headers?: HeadersInit;
   /** 只寫進 log，不回給用戶端。 */
@@ -60,11 +60,13 @@ export class HttpError extends Error {
   readonly headers: HeadersInit | undefined;
 
   constructor(status: number, options: HttpErrorOptions = {}) {
+    // 不合法的 header 在建立時就丟出錯誤，不等到產生回應。
+    const headers = new Headers(options.headers);
     const redirect = redirects.includes(status);
     if (!redirect && (!Number.isInteger(status) || status < 400 || status > 599)) {
       throw new RangeError(`HttpError 的狀態碼要在 400 到 599 之間，或是轉址：${status}`);
     }
-    if (redirect && !new Headers(options.headers).has("location")) {
+    if (redirect && !headers.has("location")) {
       throw new TypeError(`HttpError ${status} 要附上 location header`);
     }
     super(options.detail ?? titles[status] ?? "Error", { cause: options.cause });
@@ -85,14 +87,22 @@ export function toProblemResponse(error: unknown): Response {
   const headers = new Headers(problem.headers);
   if (problem.status < 400) return new Response(null, { status: problem.status, headers });
   headers.set("content-type", "application/problem+json");
-  const body = {
-    ...problem.extensions,
+  const standard = {
     type: problem.type,
     title: titles[problem.status] ?? "Error",
     status: problem.status,
     detail: problem.detail,
   };
-  return new Response(JSON.stringify(body), { status: problem.status, headers });
+  let body: string;
+  try {
+    body = JSON.stringify({ ...problem.extensions, ...standard }, (_key, value) =>
+      typeof value === "bigint" ? value.toString() : value,
+    );
+  } catch {
+    // 額外欄位有問題，不可以改變狀態碼或讓回應失敗。
+    body = JSON.stringify(standard);
+  }
+  return new Response(body, { status: problem.status, headers });
 }
 
 function toHttpError(error: unknown): HttpError {
