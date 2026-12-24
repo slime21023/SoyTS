@@ -1,9 +1,11 @@
 import type { App } from "./app.ts";
 import { type Lifecycle, startAll } from "./lifecycle.ts";
 import type { Logger } from "./logger.ts";
+import { createScheduler, type Job } from "./scheduler.ts";
 import type { ServeOptions, Server } from "./server.ts";
 
 export { type StartOptions, startAll } from "./lifecycle.ts";
+export { createScheduler, type SchedulerOptions } from "./scheduler.ts";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -13,13 +15,15 @@ export interface Service {
   port: number;
   /** 監聽的位址。省略時接受所有介面的連線。 */
   hostname?: string | undefined;
-  /** 依啟動順序排列，關閉時反向。HTTP 服務自動排在最後。 */
+  /** 依啟動順序排列，關閉時反向。HTTP 服務和定時任務自動排在最後。 */
   parts?: readonly Lifecycle[];
+  /** 定時任務。開始服務後才排程，收到關閉訊號就不再觸發。 */
+  jobs?: readonly Job[];
   /** 啟動期限，預設 30 秒。 */
   startTimeoutMs?: number;
   /** 收到訊號後先繼續服務這麼久，預設 0。 */
   shutdownDelayMs?: number;
-  /** 之後關閉元件的期限，預設 8 秒。 */
+  /** 之後關閉元件的期限，預設 8 秒。用掉四分之三時中止還在跑的 job。 */
   shutdownTimeoutMs?: number;
 }
 
@@ -50,14 +54,29 @@ export async function runOn(
   let service: Service | undefined;
   // startAll 之前還沒有元件要關閉。
   let stop = async (_signal: AbortSignal): Promise<void> => {};
+  let scheduler: Lifecycle | undefined;
+  const interrupt = new AbortController();
+  let jobsDone: Promise<void> | undefined;
+
+  /** 不再觸發新的 job，等執行中的結束。期限由 startAll 控制。 */
+  function drainJobs(): Promise<void> | undefined {
+    jobsDone ??= scheduler?.stop?.(new AbortController().signal);
+    return jobsDone;
+  }
 
   async function shutdown(): Promise<void> {
     const { shutdownDelayMs = 0, shutdownTimeoutMs = 8_000 } = service ?? {};
+    void drainJobs();
     // 還沒開始服務就沒有流量要等。
     if (serving && shutdownDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, shutdownDelayMs));
     }
-    await within(shutdownTimeoutMs, "關閉逾時", stop);
+    // 期限前就中止 job，留四分之一的時間給它收尾，元件也才來得及關閉。
+    const early = setTimeout(
+      () => interrupt.abort(new Error("關閉逾時")),
+      shutdownTimeoutMs * 0.75,
+    );
+    await within(shutdownTimeoutMs, "關閉逾時", stop).finally(() => clearTimeout(early));
   }
 
   host.onSignal(() => {
@@ -76,14 +95,27 @@ export async function runOn(
     const defined = await define({ env: host.env, logger });
     if (stopping) return;
     service = defined;
-    const { app, port, hostname, parts = [], startTimeoutMs = 30_000 } = defined;
+    const { app, port, hostname, parts = [], jobs = [], startTimeoutMs = 30_000 } = defined;
+    const timer = createScheduler(jobs, { logger, interrupt: interrupt.signal });
+    scheduler = timer;
     const server = host.createServer(app, {
       port,
       logger,
       ...(hostname === undefined ? {} : { hostname }),
     });
+    // 請求和 job 都用到 parts，所以一起最後啟動、同時最先關閉。
+    const entry: Lifecycle = {
+      async start(signal) {
+        await server.start(signal);
+        if (!stopping) await timer.start?.(signal);
+      },
+      async stop(signal) {
+        const results = await Promise.allSettled([server.stop(signal), drainJobs()]);
+        for (const result of results) if (result.status === "rejected") throw result.reason;
+      },
+    };
     await within(startTimeoutMs, "啟動逾時", (signal) =>
-      startAll([...parts, server], signal, {
+      startAll([...parts, entry], signal, {
         onShutdown: (given) => {
           stop = given;
         },

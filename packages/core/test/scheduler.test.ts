@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import { createScheduler, type Job, type Logger } from "../src/index.ts";
+import type { Job, Logger } from "../src/index.ts";
+import { createScheduler } from "../src/scheduler.ts";
 
 const minute = 60_000;
 const day = 24 * 60 * minute;

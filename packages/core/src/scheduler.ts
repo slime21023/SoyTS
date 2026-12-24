@@ -8,12 +8,14 @@ export interface Job {
   cron: string;
   /** IANA 時區名稱，預設 UTC。 */
   timezone?: string;
-  /** signal 在關閉逾時的時候中止。 */
+  /** signal 在關閉期限快到時中止，job 要盡快收尾並結束。 */
   run(signal: AbortSignal): Promise<void>;
 }
 
 export interface SchedulerOptions {
   logger?: Logger;
+  /** 要 job 提早收尾。stop 仍會等它結束。 */
+  interrupt?: AbortSignal;
 }
 
 // setTimeout 最長只能等約 24.8 天，超過要分段。
@@ -27,7 +29,7 @@ const maxDelay = 2 ** 31 - 1;
  */
 export function createScheduler(
   jobs: readonly Job[],
-  { logger = console }: SchedulerOptions = {},
+  { logger = console, interrupt }: SchedulerOptions = {},
 ): Lifecycle {
   const names = new Set<string>();
   const scheduled = jobs.map((job) => {
@@ -65,7 +67,7 @@ export function createScheduler(
 
   async function execute(job: Job, signal: AbortSignal): Promise<void> {
     try {
-      await job.run(signal);
+      await job.run(interrupt ? AbortSignal.any([signal, interrupt]) : signal);
     } catch (error) {
       logger.error("job 執行失敗", { job: job.name, error });
     }
