@@ -3,6 +3,7 @@ const allowed: Record<string, string[]> = {
   "@soyts/core": [],
   "@soyts/adapter-bun": ["@soyts/core"],
   "@soyts/adapter-node": ["@soyts/core"],
+  "@soyts/otel": ["@soyts/core"],
   "@soyts/cli": [],
   "@soyts/conformance": ["@soyts/core"],
 };

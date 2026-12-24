@@ -1,4 +1,5 @@
 import { createApp, type Logger, requestLog, routes } from "@soyts/core";
+import { telemetry } from "@soyts/otel";
 import { Credentials, loginWith, requireAdmin, requireUserWith } from "./auth.ts";
 import type { Database } from "./db.ts";
 import { orderRoutes } from "./orders.ts";
@@ -26,5 +27,5 @@ export function createOrdersApp({ db, tokens, logger }: Deps) {
     // 受保護前綴裡的公開路由要寫在 group 外面，並標明例外。
     get("/admin/login", { bypasses: ["/admin"] }).handle(() => new Response("用 POST /login 登入")),
   ];
-  return createApp([group("/", [requestLog({ logger })], site)], { logger });
+  return createApp([group("/", [telemetry(), requestLog({ logger })], site)], { logger });
 }

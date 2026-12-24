@@ -7,6 +7,7 @@
 | `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `croner`）         |
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
+| `@soyts/otel`         | 用 OpenTelemetry 記錄 trace 與指標        | 只有 Web API     | `core`（外部只相依 `@opentelemetry/api`） |
 | `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
 | `@soyts/cli`          | 開發與建置指令（`soyts`）          | Bun              | 無                         |
 | `examples/basic`      | 組裝範例，兼作執行檔的整合測試            |                  | 全部                       |
@@ -49,6 +50,29 @@
 - 請求 log 要把 `requestLog()` 放進 `group("/", …)` 才有。記路徑和路由樣式，不記 query string、header 和 body。
 - `createJsonLogger()` 每筆輸出一行 JSON。預設的 logger 是 `console`。
 - 深層的程式要帶請求 ID 時，由 handler 往下傳。`core` 不使用 `AsyncLocalStorage`。
+
+### trace 與指標
+
+`@soyts/otel` 只呼叫 OpenTelemetry 的 API。取樣和匯出由 app 註冊 SDK 決定，沒有註冊時不記錄也不報錯。
+
+```ts
+group("/", [telemetry(), requestLog({ logger })], site)
+createScheduler([observed(cleanup)], { logger })
+```
+
+| | span | 指標（秒） |
+|---|---|---|
+| `telemetry()` | `GET /orders/:id` | `http.server.request.duration` |
+| `observed(job)` | `job <名稱>` | `soyts.job.duration` |
+
+- `telemetry()` 放在 `group("/", …)` 的第一個，才量得到其他步驟。名稱與屬性依照 OpenTelemetry 的 HTTP 規範，不記 query string、header 和 body。
+- 只有 5xx 標成錯誤。用戶端先離線造成的失敗沒有狀態碼，`error.type` 是 `client_disconnected`。
+- 後面的步驟用 `c.span` 加屬性。拆檔的路由用 `Context<Base, [ReturnType<typeof telemetry>]>` 宣告。
+- span 的 `soyts.request_id` 和 log 的 `requestId` 相同，用它互相查找。log 不帶 trace ID。
+- 註冊 `W3CTraceContextPropagator` 才會沿用請求的 `traceparent`。它由用戶端指定，和請求 ID 一樣不可信任。對外的服務要注意：SDK 預設照上游的取樣決定，用戶端可以讓自己的請求一定記錄，或不留下 trace。
+- 資料庫等子 span 要自動接上，app 就註冊 `AsyncLocalStorageContextManager`。`core` 和 `@soyts/otel` 都不使用 `AsyncLocalStorage`。
+- adapter 直接拒絕的請求（400、501）不會記錄。
+- 匯出的設定見 `examples/orders/src/telemetry.ts`。它在 `startAll` 排第一個，最後才關閉，並限制等待收集器的時間。
 
 ## 安全預設
 
