@@ -25,6 +25,20 @@
         "typescript": "catalog:",
       },
     },
+    "examples/orders": {
+      "name": "@soyts/example-orders",
+      "dependencies": {
+        "@soyts/adapter-bun": "workspace:*",
+        "@soyts/adapter-node": "workspace:*",
+        "@soyts/core": "workspace:*",
+        "valibot": "^1.6.0",
+      },
+      "devDependencies": {
+        "@soyts/cli": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/adapter-bun": {
       "name": "@soyts/adapter-bun",
       "version": "0.2.0",
@@ -125,6 +139,8 @@
     "@soyts/core": ["@soyts/core@workspace:packages/core"],
 
     "@soyts/example-basic": ["@soyts/example-basic@workspace:examples/basic"],
+
+    "@soyts/example-orders": ["@soyts/example-orders@workspace:examples/orders"],
 
     "@turbo/darwin-64": ["@turbo/darwin-64@2.11.17", "", { "os": "darwin", "cpu": "x64" }, "sha512-MpAFeWLH3DSXtT/N47Ix8LceqMuFXiPc9PBkRSu7vcx+0rUcQwzWP0SOfhxeceKxcoyT15H4LTxKb8JCwtrE8Q=="],
 

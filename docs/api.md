@@ -46,6 +46,8 @@ const requireUser = (db: Database) =>
 - **拒絕請求一律丟出錯誤**，轉址也是（`new HttpError(302, { headers: { location } })`）。回傳 `Response` 編譯不會過。
 - 參數型別寫出需要什麼，例如 `{ user: User; params: { id: string } }`。順序寫反或缺少前置步驟時編譯失敗。
 - 寫成具名函式並標註參數型別。直接內嵌的匿名函式推導不出型別。
+- handler 是另外宣告的函式時，工廠的結果要先存成常數：`const newOrder = body(NewOrder)`，再寫 `[newOrder]`。
+  直接寫 `[body(NewOrder)]` 只在 handler 內嵌時推導得出來。
 
 ## wrap
 

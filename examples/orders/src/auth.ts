@@ -1,0 +1,56 @@
+import { type Base, type Context, HttpError, wrap } from "@soyts/core";
+import * as v from "valibot";
+import type { Database, Order, Tx, User } from "./db.ts";
+import { hashPassword, type Tokens } from "./token.ts";
+
+export function requireUserWith(db: Database, tokens: Tokens) {
+  return async function requireUser(c: { request: Request }) {
+    const [scheme, token] = c.request.headers.get("authorization")?.split(" ") ?? [];
+    const userId = scheme === "Bearer" && token ? await tokens.verify(token) : undefined;
+    const user = userId ? await db.userById(userId) : undefined;
+    if (!user) throw new HttpError(401, { headers: { "www-authenticate": "Bearer" } });
+    return { user };
+  };
+}
+
+export function requireAdmin(c: { user: User }) {
+  if (c.user.role !== "admin") throw new HttpError(403);
+}
+
+export function loadOwnOrderFrom(db: Database) {
+  return async function loadOwnOrder(c: { user: User; params: { id: string } }) {
+    const order: Order | undefined = await db.order(c.params.id);
+    // 別人的訂單和不存在一樣回 404，不透露它是否存在。
+    if (!order || order.userId !== c.user.id) throw new HttpError(404);
+    return { order };
+  };
+}
+
+export function transactionOn(db: Database) {
+  return wrap<{ tx: Tx }>(async (_c, next) => {
+    const tx = await db.begin();
+    try {
+      const response = await next({ tx });
+      await tx.commit();
+      return response;
+    } catch (error) {
+      await tx.rollback();
+      throw error;
+    }
+  });
+}
+
+/** 登入後的 c。拆檔的路由模組用它宣告自己需要什麼。 */
+export type SignedIn = Context<Base, [ReturnType<typeof requireUserWith>]>;
+
+export const Credentials = v.object({ name: v.string(), password: v.string() });
+
+export function loginWith(db: Database, tokens: Tokens) {
+  return async (c: { body: v.InferOutput<typeof Credentials> }) => {
+    const user = await db.userByName(c.body.name);
+    if (!user || user.passwordHash !== (await hashPassword(c.body.password))) {
+      throw new HttpError(401, { detail: "帳號或密碼錯誤" });
+    }
+    return Response.json({ token: await tokens.issue(user.id) });
+  };
+}

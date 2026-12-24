@@ -1,0 +1,16 @@
+import * as v from "valibot";
+
+export const ConfigSchema = v.object({
+  PORT: v.pipe(
+    v.optional(v.string(), "3001"),
+    v.transform(Number),
+    v.integer(),
+    v.minValue(0),
+    v.maxValue(65_535),
+  ),
+  /** 範例帶有固定的示範帳號，預設只接受本機連線。 */
+  HOST: v.optional(v.string(), "127.0.0.1"),
+  /** 簽 token 用。省略時啟動時隨機產生，重啟後舊 token 失效。 */
+  TOKEN_SECRET: v.optional(v.pipe(v.string(), v.minLength(32))),
+  DEMO_PASSWORD: v.optional(v.string(), "demo-password"),
+});

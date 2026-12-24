@@ -1,0 +1,153 @@
+// biome-ignore-all lint/suspicious/noExplicitAny: 隨機組出的步驟在型別上無法描述
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+import * as fc from "fast-check";
+import { createApp, HttpError, type Scope, wrap } from "../src/index.ts";
+
+const RUNS = Number(process.env.RUNS ?? 1000);
+const silent = { info() {}, warn() {}, error() {} };
+
+type GuardKind = "pass" | "data" | "refuse" | "junk" | "asyncPass" | "asyncRefuse";
+type WrapKind = "through" | "answer" | "refuseBefore" | "refuseAfter" | "recover" | "twice";
+type Step = { type: "guard"; kind: GuardKind } | { type: "wrap"; kind: WrapKind };
+
+const step: fc.Arbitrary<Step> = fc.oneof(
+  fc.record({
+    type: fc.constant("guard" as const),
+    kind: fc.constantFrom<GuardKind>(
+      "pass",
+      "pass",
+      "data",
+      "data",
+      "asyncPass",
+      "refuse",
+      "asyncRefuse",
+      "junk",
+    ),
+  }),
+  fc.record({
+    type: fc.constant("wrap" as const),
+    kind: fc.constantFrom<WrapKind>(
+      "through",
+      "through",
+      "through",
+      "answer",
+      "refuseBefore",
+      "refuseAfter",
+      "recover",
+      "twice",
+    ),
+  }),
+);
+// 步驟分散在兩層 scope 和路由上。
+const layers = fc.tuple(
+  fc.array(step, { maxLength: 3 }),
+  fc.array(step, { maxLength: 3 }),
+  fc.array(step, { maxLength: 3 }),
+);
+
+test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () => {
+  const seen = { handled: 0, blocked: 0 };
+  await fc.assert(
+    fc.asyncProperty(layers, async ([outer, inner, own]) => {
+      const all = [...outer, ...inner, ...own];
+      const log: string[] = [];
+      const passed: number[] = [];
+      let index = 0;
+      const build = (s: Step) => {
+        const i = index++;
+        if (s.type === "guard") {
+          const run = (c: object) => {
+            log.push(`guard ${i}`);
+            // 前面每個交出資料的步驟，這裡都讀得到。
+            for (const earlier of passed) assert.equal((c as any)[`d${earlier}`], earlier);
+            if (s.kind.endsWith("efuse")) throw new HttpError(401);
+            if (s.kind === "junk") return false as unknown as object;
+            if (s.kind === "data") {
+              passed.push(i);
+              return { [`d${i}`]: i };
+            }
+            return undefined;
+          };
+          return s.kind.startsWith("async")
+            ? async (c: object) => {
+                await null;
+                return run(c);
+              }
+            : run;
+        }
+        return wrap(async (_c, next) => {
+          log.push(`enter ${i}`);
+          try {
+            if (s.kind === "answer") return new Response("wrap");
+            if (s.kind === "refuseBefore") throw new HttpError(403);
+            if (s.kind === "recover") return await next().catch(() => new Response("recovered"));
+            const response = await next();
+            if (s.kind === "refuseAfter") throw new HttpError(403);
+            if (s.kind === "twice") return await next();
+            return response;
+          } finally {
+            log.push(`exit ${i}`);
+          }
+        });
+      };
+      const [a, b, c] = [outer, inner, own].map((list) => list.map(build));
+      const app = createApp(
+        (s) => {
+          s.scope("/", a as any, (site: Scope<any>) => {
+            site.scope("/x", b as any, (x: Scope<any>) => {
+              x.get("/", c as any, () => {
+                log.push("handler");
+                return new Response("handler");
+              });
+            });
+          });
+        },
+        { logger: silent },
+      );
+      const response = await app.fetch(new Request("http://localhost/x"));
+
+      const handled = log.filter((entry) => entry === "handler").length;
+      assert.ok(handled <= 1, "handler 執行超過一次");
+      seen[handled ? "handled" : "blocked"]++;
+
+      // 每個步驟最多開始一次，而且依宣告順序。
+      const started = log
+        .filter((e) => e.startsWith("guard") || e.startsWith("enter"))
+        .map((e) => Number(e.split(" ")[1]));
+      assert.deepEqual(
+        started,
+        started.map((_, i) => i),
+        "步驟沒有依序執行",
+      );
+
+      // 進入的 wrap 都有離開，而且由內往外。
+      const open: string[] = [];
+      for (const entry of log) {
+        const [what, id] = entry.split(" ");
+        if (what === "enter") open.push(id as string);
+        if (what === "exit") assert.equal(open.pop(), id, "wrap 的進出順序錯亂");
+      }
+      assert.equal(open.length, 0);
+
+      const stopper = all.findIndex(
+        (s) =>
+          (s.type === "guard" && (s.kind.endsWith("efuse") || s.kind === "junk")) ||
+          (s.type === "wrap" && (s.kind === "answer" || s.kind === "refuseBefore")),
+      );
+      if (stopper === -1) {
+        assert.equal(handled, 1, "沒有步驟擋下，handler 卻沒執行");
+      } else {
+        assert.equal(handled, 0, "被擋下的請求執行了 handler");
+        assert.equal(started.length, stopper + 1, "擋下之後還執行了後面的步驟");
+        // 只有刻意回應或接住錯誤的 wrap 能讓擋下的請求回成功。
+        const converts = all
+          .slice(0, stopper + 1)
+          .some((s) => s.type === "wrap" && (s.kind === "answer" || s.kind === "recover"));
+        if (!converts) assert.ok(response.status >= 400, `擋下的請求回了 ${response.status}`);
+      }
+    }),
+    { numRuns: RUNS },
+  );
+  assert.ok(Math.min(seen.handled, seen.blocked) > RUNS / 10);
+}, 60_000);

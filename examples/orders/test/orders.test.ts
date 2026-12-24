@@ -1,0 +1,100 @@
+import { expect, test } from "bun:test";
+import { createOrdersApp } from "../src/app.ts";
+import { memoryDatabase } from "../src/db.ts";
+import { createTokens, hashPassword } from "../src/token.ts";
+
+const silent = { info() {}, warn() {}, error() {} };
+
+async function setup() {
+  const passwordHash = await hashPassword("pw");
+  const db = memoryDatabase([
+    { id: "u1", name: "ann", role: "user", passwordHash },
+    { id: "u2", name: "bob", role: "user", passwordHash },
+    { id: "u3", name: "root", role: "admin", passwordHash },
+  ]);
+  const tokens = await createTokens("x".repeat(32));
+  const app = createOrdersApp({ db, tokens, logger: silent });
+
+  const call = (method: string, path: string, token?: string, data?: unknown) =>
+    app.fetch(
+      new Request(`http://localhost${path}`, {
+        method,
+        headers: {
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+          ...(data === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+    );
+  const login = async (name: string) =>
+    (
+      (await (await call("POST", "/login", undefined, { name, password: "pw" })).json()) as {
+        token: string;
+      }
+    ).token;
+  return { db, call, login, tokens };
+}
+
+const order = { item: "tea", quantity: 2 };
+
+test("登入後建立並讀取自己的訂單", async () => {
+  const { call, login } = await setup();
+  const ann = await login("ann");
+  const created = await call("POST", "/orders", ann, order);
+  expect(created.status).toBe(201);
+  expect(await created.json()).toEqual({ id: "1", userId: "u1", status: "open", ...order });
+  expect((await call("GET", "/orders/1", ann)).status).toBe(200);
+  expect(((await (await call("GET", "/orders", ann)).json()) as unknown[]).length).toBe(1);
+});
+
+test("密碼錯誤、沒有 token、假 token 與過期 token 都回 401", async () => {
+  const { call } = await setup();
+  const wrong = await call("POST", "/login", undefined, { name: "ann", password: "no" });
+  expect(wrong.status).toBe(401);
+  const expired = await (await createTokens("x".repeat(32), -1)).issue("u1");
+  const forged = await (await createTokens("y".repeat(32))).issue("u1");
+  for (const token of [undefined, "garbage", "u1.9999999999999.00", expired, forged]) {
+    expect((await call("GET", "/orders", token)).status).toBe(401);
+  }
+});
+
+test("別人的訂單回 404，不能讀也不能取消", async () => {
+  const { call, login } = await setup();
+  const ann = await login("ann");
+  const bob = await login("bob");
+  await call("POST", "/orders", ann, order);
+  expect((await call("GET", "/orders/1", bob)).status).toBe(404);
+  expect((await call("POST", "/orders/1/cancel", bob)).status).toBe(404);
+  expect((await (await call("GET", "/orders", bob)).json()) as unknown[]).toEqual([]);
+});
+
+test("輸入不合規回 422，沒有寫入", async () => {
+  const { db, call, login } = await setup();
+  const ann = await login("ann");
+  expect((await call("POST", "/orders", ann, { item: "", quantity: 0 })).status).toBe(422);
+  expect(await db.allOrders()).toEqual([]);
+});
+
+test("重複取消回 409，同時取消只有一個成功", async () => {
+  const { call, login } = await setup();
+  const ann = await login("ann");
+  await call("POST", "/orders", ann, order);
+  const both = await Promise.all([
+    call("POST", "/orders/1/cancel", ann),
+    call("POST", "/orders/1/cancel", ann),
+  ]);
+  expect(both.map((response) => response.status).sort()).toEqual([200, 409]);
+  expect((await call("POST", "/orders/1/cancel", ann)).status).toBe(409);
+});
+
+test("管理員區域的權限", async () => {
+  const { call, login } = await setup();
+  const ann = await login("ann");
+  const root = await login("root");
+  expect((await call("GET", "/admin/orders")).status).toBe(401);
+  expect((await call("GET", "/admin/orders", ann)).status).toBe(403);
+  expect((await call("GET", "/admin/orders", root)).status).toBe(200);
+  expect((await call("GET", "/admin/login")).status).toBe(200);
+  // 前綴底下不存在的路徑也先驗證身分。
+  expect((await call("GET", "/admin/nothing")).status).toBe(401);
+});

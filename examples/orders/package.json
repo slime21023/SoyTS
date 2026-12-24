@@ -1,0 +1,22 @@
+{
+  "name": "@soyts/example-orders",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "soyts dev src/main.ts",
+    "build": "soyts build src/main.ts --outfile dist/orders",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@soyts/adapter-bun": "workspace:*",
+    "@soyts/adapter-node": "workspace:*",
+    "@soyts/core": "workspace:*",
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "@soyts/cli": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

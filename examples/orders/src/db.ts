@@ -1,0 +1,74 @@
+// 資料層的 interface 由 app 定義。這裡是記憶體實作。
+import { HttpError } from "@soyts/core";
+
+export interface User {
+  id: string;
+  name: string;
+  role: "user" | "admin";
+  passwordHash: string;
+}
+
+export interface Order {
+  id: string;
+  userId: string;
+  item: string;
+  quantity: number;
+  status: "open" | "cancelled";
+}
+
+export interface Tx {
+  insert(order: Omit<Order, "id" | "status">): Order;
+  /** commit 時訂單已經不是 open 就失敗。 */
+  cancel(id: string): Order;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
+export interface Database {
+  userByName(name: string): Promise<User | undefined>;
+  userById(id: string): Promise<User | undefined>;
+  order(id: string): Promise<Order | undefined>;
+  ordersOf(userId: string): Promise<Order[]>;
+  allOrders(): Promise<Order[]>;
+  begin(): Promise<Tx>;
+}
+
+export function memoryDatabase(users: readonly User[]): Database {
+  const orders = new Map<string, Order>();
+  let serial = 0;
+  return {
+    userByName: async (name) => users.find((user) => user.name === name),
+    userById: async (id) => users.find((user) => user.id === id),
+    order: async (id) => orders.get(id),
+    ordersOf: async (userId) => [...orders.values()].filter((order) => order.userId === userId),
+    allOrders: async () => [...orders.values()],
+    async begin() {
+      // 寫入先放著，commit 才生效。
+      const inserted: Order[] = [];
+      const cancelled: string[] = [];
+      return {
+        insert(values) {
+          const order: Order = { ...values, id: String(++serial), status: "open" };
+          inserted.push(order);
+          return order;
+        },
+        cancel(id) {
+          const order = orders.get(id) as Order;
+          cancelled.push(id);
+          return { ...order, status: "cancelled" };
+        },
+        async commit() {
+          // 先全部檢查再寫入，不會只寫一半。
+          if (cancelled.some((id) => orders.get(id)?.status !== "open")) {
+            throw new HttpError(409, { detail: "訂單狀態已經改變" });
+          }
+          for (const order of inserted) orders.set(order.id, order);
+          for (const id of cancelled) {
+            orders.set(id, { ...(orders.get(id) as Order), status: "cancelled" });
+          }
+        },
+        async rollback() {},
+      };
+    },
+  };
+}

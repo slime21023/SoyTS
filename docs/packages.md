@@ -10,6 +10,7 @@
 | `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
 | `@soyts/cli`          | 開發與建置指令（`soyts`）          | Bun              | 無                         |
 | `examples/basic`      | 組裝範例，兼作執行檔的整合測試            |                  | 全部                       |
+| `examples/orders`     | 訂單服務：登入、權限、交易，檢驗 API      |                  | 全部                       |
 
 ## 規則
 
