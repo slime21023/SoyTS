@@ -61,7 +61,7 @@ const requireUserWith = (db: Database) =>
 ```
 
 - 回傳純物件會併入 `c`，沒有回傳值表示放行。
-- **拒絕請求一律丟出錯誤**，轉址也是（`new HttpError(302, { headers: { location } })`）。回傳 `Response` 編譯不會過。
+- **拒絕請求一律丟出錯誤**，轉址也是（`new HttpError(302, { headers: { location } })`，沒有 `location` 會丟錯誤）。回傳 `Response` 編譯不會過。
 - 參數型別寫出需要什麼，例如 `{ user: User; params: { id: string } }`。順序寫反或缺少前置步驟時編譯失敗。
 - 共用的 guard 寫成具名函式並標註參數型別。只用一次的可以內嵌：`.use((c) => …)`，型別會自動推導。
 - `group` 的步驟是陣列，內嵌的匿名函式推導不出型別，要用具名函式。
@@ -87,6 +87,7 @@ const transactionOn = (db: Database) =>
 - 宣告 `wrap<{ tx: Tx }>` 就要呼叫 `next({ tx })`。需要前面的資料時寫第二個型別參數：`wrap<void, Base & { user: User }>`。
 - **handler 回傳 4xx 的 `Response` 不算例外**，上例會 commit。表示失敗一律丟出錯誤。
 - 記 log 的 `wrap` 要用 `try` / `catch`，否則記不到丟出來的 401、404。`requestLog` 已經處理。
+- `wrap` 把錯誤轉成 5xx 回應時，`createApp` 仍會把原本的錯誤寫進 log，不必自己記。
 
 ## group
 

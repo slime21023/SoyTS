@@ -4,13 +4,14 @@ import { HttpError, toProblemResponse } from "./errors.ts";
 import {
   assertLimits,
   bodyTooLarge,
+  clientGone,
   defaultLimits,
   type Limits,
   limitRequest,
   until,
 } from "./limits.ts";
 import type { Logger } from "./logger.ts";
-import { type AnyStep, run } from "./pipeline.ts";
+import { type AnyStep, type Chain, run } from "./pipeline.ts";
 import { getRequestId } from "./request-id.ts";
 import { withDefaultHeaders } from "./response-headers.ts";
 import { type AuditedRoute, audit, auditScopes, type Zone } from "./router/audit.ts";
@@ -178,26 +179,31 @@ export function createApp(
         }
       };
 
+      const { steps, handler } = endpoint;
+      const chain: Chain = { steps, handler, precheck, deadline };
       let response: Response;
+      // 有值代表請求失敗過，包含已經被 wrap 轉成回應的錯誤。
+      let failure: Chain["failure"];
       try {
-        const chain = { steps: endpoint.steps, handler: endpoint.handler, precheck, deadline };
         // wrap 自己卡住時由這一層回應。
         response = await until(() => run(chain, c), deadline, { yieldFirst: true });
         if (!(response instanceof Response)) throw new TypeError("handler 必須回傳 Response");
+        failure = chain.failure;
       } catch (error) {
         response = toProblemResponse(error);
-        // 4xx 是用戶端的問題，不寫 log。
-        if (response.status >= 500) {
-          // 不記完整網址，query string 常帶 token。
-          logger.error("請求處理失敗", {
-            error,
-            requestId: c.requestId,
-            method: request.method,
-            path: path ?? "(不合法)",
-          });
-        }
+        failure = { error };
       } finally {
         clear();
+      }
+      // 4xx 是用戶端的問題，不寫 log。用戶端先離線造成的失敗也不是伺服器的錯誤。
+      if (failure && response.status >= 500 && !clientGone(request.signal)) {
+        // 不記完整網址，query string 常帶 token。
+        logger.error("請求處理失敗", {
+          error: failure.error,
+          requestId: c.requestId,
+          method: request.method,
+          path: path ?? "(不合法)",
+        });
       }
       response = withDefaultHeaders(request, response);
       if (request.method !== "HEAD") return response;

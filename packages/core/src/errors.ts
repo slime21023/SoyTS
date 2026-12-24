@@ -28,6 +28,9 @@ const titles: Record<number, string> = {
   504: "Gateway Timeout",
 };
 
+/** 轉址用的狀態碼。其他 3xx 不代表要用戶端換網址。 */
+const redirects = [301, 302, 303, 307, 308];
+
 export interface ValidationIssue {
   message: string;
   path: (string | number)[];
@@ -47,6 +50,7 @@ export class ValidationError extends Error {
   }
 }
 
+/** 中止請求並決定回應。轉址用 301、302、303、307、308，要附上 location。 */
 export class HttpError extends Error {
   override readonly name = "HttpError";
   readonly status: number;
@@ -56,8 +60,12 @@ export class HttpError extends Error {
   readonly headers: HeadersInit | undefined;
 
   constructor(status: number, options: HttpErrorOptions = {}) {
-    if (!Number.isInteger(status) || status < 400 || status > 599) {
-      throw new RangeError(`HttpError 的狀態碼要在 400 到 599 之間：${status}`);
+    const redirect = redirects.includes(status);
+    if (!redirect && (!Number.isInteger(status) || status < 400 || status > 599)) {
+      throw new RangeError(`HttpError 的狀態碼要在 400 到 599 之間，或是轉址：${status}`);
+    }
+    if (redirect && !new Headers(options.headers).has("location")) {
+      throw new TypeError(`HttpError ${status} 要附上 location header`);
     }
     super(options.detail ?? titles[status] ?? "Error", { cause: options.cause });
     this.status = status;
@@ -69,12 +77,13 @@ export class HttpError extends Error {
 }
 
 /**
- * 轉成 RFC 9457 的 problem+json 回應。
+ * 轉成 RFC 9457 的 problem+json 回應。轉址只有 header，沒有 body。
  * HttpError 與 ValidationError 以外的值一律當成 500，不帶任何細節。
  */
 export function toProblemResponse(error: unknown): Response {
   const problem = toHttpError(error);
   const headers = new Headers(problem.headers);
+  if (problem.status < 400) return new Response(null, { status: problem.status, headers });
   headers.set("content-type", "application/problem+json");
   const body = {
     ...problem.extensions,

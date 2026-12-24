@@ -25,13 +25,13 @@
 同時符合三點才收：框架靠它運作、實作確實會替換、只用 Web API 就能表達。
 
 - 路由、組裝和步驟的寫法見 [api.md](api.md)。測試單一路由的 `send` 在 `@soyts/core/testing`，不會進入 app 的執行檔。路由比對在 `src/router/`，有 `spec/` 的 Dafny 規格。
-- 生命週期是 `start` / `stop`。啟動依陣列順序，關閉反向。啟動失敗時關閉已啟動的元件，超過 8 秒（`rollbackTimeoutMs`）就放棄並丟出啟動錯誤。
+- 生命週期是 `start` / `stop`。啟動依陣列順序，關閉反向。啟動失敗時關閉已啟動的元件，超過 8 秒（`rollbackTimeoutMs`）就放棄並丟出啟動錯誤。逾時的元件若在這段時間內啟動完成，也會關閉。
 - 資料庫、快取、佇列的 interface 由 app 自己定義。
 
 ## 錯誤與驗證
 
-- 要回錯誤時丟出 `HttpError`。回應是 RFC 9457 的 `application/problem+json`。
-- 其他錯誤一律回 500，不附細節。5xx 寫進 log，4xx 不寫。
+- 要回錯誤時丟出 `HttpError`。回應是 RFC 9457 的 `application/problem+json`。轉址（301、302、303、307、308）也用它，回應沒有 body。
+- 其他錯誤一律回 500，不附細節。5xx 寫進 log，4xx 不寫。用戶端先離線造成的失敗也不寫，`requestLog` 把它記成 499。
 - `wrap` 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
 - 驗證接受任何 Standard Schema 工具：路由的 `.body`、`.query`、`.pathParams`，其他地方用 `validate`。
 
@@ -41,7 +41,7 @@
 - `validate` 失敗丟出 `ValidationError`。訊息只列欄位名稱，原因在 `error.issues`。在請求裡丟出時轉成 422，所以驗證伺服器自己的資料（例如上游回應）要接住它。
 - AOT 執行檔不會自動讀 `.env`，要提供真正的環境變數。
 - `app.ts` 只組裝，不碰特定平台。`main.ts` 選 adapter，用 `createServer` 建立服務，和其他元件一起交給 `startAll`。
-- `onShutdownSignal` 由 adapter 提供。要先呼叫它，再宣告服務已啟動。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
+- `onShutdownSignal` 由 adapter 提供，在 `startAll` 的 `onShutdown` 裡呼叫。這樣啟動到一半收到訊號時，也會中止啟動並關閉已啟動的元件。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
 
 ## 可觀測性
 

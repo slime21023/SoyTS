@@ -134,8 +134,31 @@ test("5xx 寫 log，cause 不回給用戶端", async () => {
   expect(logged).toHaveLength(1);
 });
 
-test("HttpError 只接受 4xx 與 5xx", () => {
+test("HttpError 只接受 4xx、5xx 與附上 location 的轉址", () => {
   expect(() => new HttpError(200)).toThrow(RangeError);
+  expect(() => new HttpError(304, { headers: { location: "/" } })).toThrow(RangeError);
+  expect(() => new HttpError(302)).toThrow(TypeError);
+});
+
+test("guard 可以丟出轉址，不寫錯誤 log", async () => {
+  logged.length = 0;
+  const requireLogin = () => {
+    throw new HttpError(302, { headers: { location: "/login" } });
+  };
+  const app = createApp(
+    [
+      declareGet("/")
+        .use(requireLogin)
+        .handle(() => new Response("不該執行")),
+    ],
+    { logger },
+  );
+  const response = await app.fetch(new Request("http://localhost/"));
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe("/login");
+  expect(response.headers.has("content-type")).toBe(false);
+  expect(await response.text()).toBe("");
+  expect(logged).toHaveLength(0);
 });
 
 // 以下只做型別檢查，不會執行。

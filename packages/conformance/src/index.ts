@@ -334,6 +334,45 @@ export const cases: readonly Case[] = [
     },
   },
   {
+    name: "用戶端中斷造成的失敗，createApp 不記成伺服器錯誤",
+    run: async (createServer) => {
+      const logged: unknown[] = [];
+      const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
+      const started = Promise.withResolvers<void>();
+      const failed = Promise.withResolvers<void>();
+      const app = createApp(
+        [
+          get("/").handle(
+            (c) =>
+              new Promise((_, reject) => {
+                c.signal.addEventListener("abort", () => {
+                  reject(c.signal.reason);
+                  failed.resolve();
+                });
+                started.resolve();
+              }),
+          ),
+        ],
+        { logger },
+      );
+      await serving(
+        createServer,
+        app,
+        async (server) => {
+          const client = new AbortController();
+          const pending = fetch(server.url, { signal: client.signal }).catch(() => "aborted");
+          await started.promise;
+          client.abort();
+          assert.notEqual(await within(1000, failed.promise), "逾時");
+          await pending;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          assert.deepEqual(logged, []);
+        },
+        { logger },
+      );
+    },
+  },
+  {
     name: "body 超過上限時用戶端收得到 413",
     run: (createServer) =>
       serving(createServer, limited, async (server) => {

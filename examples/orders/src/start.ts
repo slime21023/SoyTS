@@ -35,7 +35,8 @@ export async function start({ createServer, onShutdownSignal }: Adapter): Promis
     hostname: config.HOST,
     logger,
   });
-  const running = await startAll([server], AbortSignal.timeout(30_000));
-  onShutdownSignal((signal) => running.stop(signal), { logger });
+  await startAll([server], AbortSignal.timeout(30_000), {
+    onShutdown: (stop) => onShutdownSignal(stop, { logger }),
+  });
   logger.info("服務已啟動", { url: server.url.href });
 }
