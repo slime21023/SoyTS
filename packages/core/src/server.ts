@@ -1,7 +1,7 @@
 import type { Lifecycle } from "./lifecycle.ts";
 import type { Logger } from "./logger.ts";
 
-/** 各 adapter 建立的 HTTP 服務。可以和其他元件一起放進 startAll。 */
+/** 各 adapter 建立的 HTTP 服務。run 會把它排在其他元件之後啟動。 */
 export interface Server extends Lifecycle {
   /** 啟動後才能讀取。 */
   readonly url: URL;

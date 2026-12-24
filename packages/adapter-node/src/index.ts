@@ -9,12 +9,15 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   type App,
+  type DefineService,
   HttpError,
+  type RunOptions,
   type ServeOptions,
   type Server,
   setClientAddress,
   toProblemResponse,
 } from "@soyts/core";
+import { type Host, runOn } from "@soyts/core/host";
 
 // 主機名稱或 [IPv6]，可以帶 port。其他字元可能改變組出來的網址路徑。
 const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
@@ -161,4 +164,16 @@ export function createServer(app: App, options: ServeOptions): Server {
   };
 }
 
-export { onShutdownSignal, type ShutdownOptions } from "./shutdown.ts";
+const host: Host = {
+  env: process.env,
+  createServer,
+  onSignal(listener) {
+    process.on("SIGINT", listener);
+    process.on("SIGTERM", listener);
+  },
+  exit: (code) => process.exit(code),
+};
+
+/** 啟動服務，收到 SIGINT 或 SIGTERM 後平順關閉並結束程序。 */
+export const run = (define: DefineService, options?: RunOptions): Promise<void> =>
+  runOn(host, define, options);

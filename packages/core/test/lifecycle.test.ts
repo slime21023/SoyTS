@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { type Lifecycle, startAll } from "../src/index.ts";
+import { startAll } from "../src/host.ts";
+import type { Lifecycle } from "../src/index.ts";
 
 const signal = new AbortController().signal;
 

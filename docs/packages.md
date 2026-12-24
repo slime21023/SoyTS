@@ -41,8 +41,27 @@
 - 設定是一般物件，啟動時用 `validate(schema, process.env)` 驗證一次。`core` 不讀環境變數。
 - `validate` 失敗丟出 `ValidationError`。訊息只列欄位名稱，原因在 `error.issues`。在請求裡丟出時轉成 422，所以驗證伺服器自己的資料（例如上游回應）要接住它。
 - AOT 執行檔不會自動讀 `.env`，要提供真正的環境變數。
-- `app.ts` 只組裝，不碰特定平台。`main.ts` 選 adapter，用 `createServer` 建立服務，和其他元件一起交給 `startAll`。
-- `onShutdownSignal` 由 adapter 提供，在 `startAll` 的 `onShutdown` 裡呼叫。這樣啟動到一半收到訊號時，也會中止啟動並關閉已啟動的元件。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
+- `app.ts` 只組裝，不碰特定平台。`service.ts` 讀設定、建立元件，回傳 `Service`。`main.ts` 選 adapter 並呼叫 `run`。
+
+```ts
+// service.ts
+export const myService = (async ({ env, logger }) => {
+  const config = await validate(ConfigSchema, env);
+  const db = createDatabase(config.DATABASE_URL);
+  return { app: createMyApp({ db, logger }), port: config.PORT, parts: [db] };
+}) satisfies DefineService;
+
+// main.ts
+import { run } from "@soyts/adapter-bun";
+await run(myService, { logger: createJsonLogger() });
+```
+
+- `parts` 依啟動順序排列，關閉時反向。HTTP 服務自動排在最後。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
+- 這個函式只建立物件，連線放在元件的 `start`。`startTimeoutMs`（預設 30 秒）不包含函式本身的時間。
+- 啟動失敗時寫一筆 log，以代碼 1 結束。啟動到一半收到訊號時，中止啟動並關閉已啟動的元件，不等 `shutdownDelayMs`。關閉期間再收到訊號就立刻結束。
+- 不影響服務的元件（例如送出監控資料）用 `bestEffortStop(part, { name, logger })` 包住：最多等 3 秒，關閉失敗只記警告。
+- 測試時直接呼叫 `myService({ env, logger })`，用回傳的 `app.fetch` 送請求，不必啟動程序。
+- 啟動和關閉的邏輯在 `@soyts/core/host` 的 `runOn`，只有寫 adapter 時需要。adapter 提供 `Host`：`env`、`createServer`、`onSignal`、`exit`。
 
 ## 可觀測性
 
@@ -72,7 +91,7 @@ createScheduler([observed(cleanup)], { logger })
 - 註冊 `W3CTraceContextPropagator` 才會沿用請求的 `traceparent`。它由用戶端指定，和請求 ID 一樣不可信任。對外的服務要注意：SDK 預設照上游的取樣決定，用戶端可以讓自己的請求一定記錄，或不留下 trace。
 - 資料庫等子 span 要自動接上，app 就註冊 `AsyncLocalStorageContextManager`。`core` 和 `@soyts/otel` 都不使用 `AsyncLocalStorage`。
 - adapter 直接拒絕的請求（400、501）不會記錄。
-- 匯出的設定見 `examples/orders/src/telemetry.ts`。它在 `startAll` 排第一個，最後才關閉，並限制等待收集器的時間。
+- 匯出的設定見 `examples/orders/src/telemetry.ts`。它在 `parts` 排第一個，最後才關閉，並用 `bestEffortStop` 限制等待收集器的時間。
 
 ## 安全預設
 
@@ -90,6 +109,7 @@ createScheduler([observed(cleanup)], { logger })
 新的 adapter 要通過 `@soyts/conformance` 的全部案例。
 
 - `createServer` 支援 `hostname`、`logger`。
+- 有常駐程序的平台用 `runOn` 提供 `run`。
 - 用 `setClientAddress` 提供直接連線的位址。`getClientAddress` 不讀 `X-Forwarded-For`。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
 - app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。
@@ -108,7 +128,7 @@ createScheduler([observed(cleanup)], { logger })
 - `core` 的 `createScheduler` 回傳 `Lifecycle`，在目前的程序裡執行 job。時間由 `croner` 計算，各運行時行為一致。
 - cron 是 5 個欄位或 `@daily` 這類別名，時區預設 UTC。寫錯的設定在建立時就丟錯誤。
 - 不重疊執行、不補跑、失敗不重試。關閉時等執行中的 job，逾時才中止 `signal`。
-- 放進 `startAll` 時排在資料庫等相依元件之後，關閉時才會先停。
+- 放進 `parts` 時排在資料庫等相依元件之後，關閉時才會先停。
 - **多個程序或機器會各自執行同一個 job。** 要只執行一次，由部署方式控制（只讓一個實例啟用排程器），或由 job 自己取鎖。
 - Workers 沒有常駐程序，在平台的 cron 觸發裡直接呼叫 `job.run`。
 

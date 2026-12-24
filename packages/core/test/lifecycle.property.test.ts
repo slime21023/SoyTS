@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import { type Lifecycle, startAll } from "../src/index.ts";
+import { startAll } from "../src/host.ts";
+import type { Lifecycle } from "../src/index.ts";
 
 const RUNS = Number(process.env.RUNS ?? 1000);
 

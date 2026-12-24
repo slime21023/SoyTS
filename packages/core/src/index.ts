@@ -1,4 +1,5 @@
 export { type App, type AppOptions, createApp } from "./app.ts";
+export { bestEffortStop } from "./best-effort.ts";
 export { getClientAddress, setClientAddress } from "./client-address.ts";
 export type { Base, Context } from "./context.ts";
 export {
@@ -8,7 +9,8 @@ export {
   ValidationError,
   type ValidationIssue,
 } from "./errors.ts";
-export { type Lifecycle, type StartOptions, startAll } from "./lifecycle.ts";
+export type { DefineService, Env, RunOptions, Service } from "./host.ts";
+export type { Lifecycle } from "./lifecycle.ts";
 export { defaultLimits, type Limits } from "./limits.ts";
 export { createJsonLogger, type JsonLoggerOptions, type Logger } from "./logger.ts";
 export type { Guard, Next, Wrap } from "./pipeline.ts";
