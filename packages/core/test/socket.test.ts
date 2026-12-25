@@ -54,6 +54,27 @@ test("handler 拿得到 guard 的資料與參數，依序收送訊息", async ()
   expect(await client.receive()).toBeUndefined();
 });
 
+test("連線前驗證 header 與 cookie，不符合就不連線", async () => {
+  const requires = <K extends string>(name: K): StandardSchemaV1<Record<K, string>> => ({
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (value) =>
+        name in (value as object)
+          ? { value: value as Record<K, string> }
+          : { issues: [{ message: "必填", path: [name] }] },
+    },
+  });
+  const route = socket("/")
+    .headers(requires("x-tenant"))
+    .cookies(requires("sid"))
+    .handle((c) => c.socket.send(`${c.headers["x-tenant"]} ${c.cookies.sid}`));
+  const client = await connect(route, { headers: { "x-tenant": "soy", cookie: "sid=1" } });
+  expect(await client.receive()).toBe("soy 1");
+  expect(await statusOf(connect(route, { headers: { "x-tenant": "soy" } }))).toBe(422);
+  expect(await statusOf(connect(route, { headers: { cookie: "sid=1" } }))).toBe(422);
+});
+
 test("handler 結束或呼叫 close 時關閉連線", async () => {
   expect(await (await connect(socket("/").handle(() => {}))).closed).toBe(1000);
   const custom = socket("/").handle((c) => c.socket.close(4001, "bye"));

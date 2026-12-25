@@ -37,7 +37,7 @@
 - 要回錯誤時丟出 `HttpError`。回應是 RFC 9457 的 `application/problem+json`。轉址（301、302、303、307、308）也用它，回應沒有 body。
 - 其他錯誤一律回 500，不附細節。5xx 寫進 log，4xx 不寫。用戶端先離線造成的失敗也不寫，`requestLog` 把它記成 499。
 - `wrap` 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
-- 驗證接受任何 Standard Schema 工具：路由的 `.body`、`.form`、`.query`、`.pathParams`，其他地方用 `validate`。
+- 驗證接受任何 Standard Schema 工具：路由的 `.body`、`.form`、`.query`、`.pathParams`、`.headers`、`.cookies`，其他地方用 `validate`。
 
 ## 設定與啟動
 

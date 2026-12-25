@@ -11,8 +11,8 @@ import {
   type SocketLimits,
   SocketResponse,
 } from "./socket.ts";
-import type { InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
-import { body, form, pathParams, query, stream } from "./validation.ts";
+import type { InferInput, InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
+import { body, cookies, form, headers, pathParams, query, stream } from "./validation.ts";
 
 export interface RouteOptions extends Partial<Limits> {
   /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */
@@ -34,6 +34,8 @@ export interface RequestSchemas {
   readonly stream?: readonly string[];
   readonly query?: StandardSchemaV1;
   readonly pathParams?: StandardSchemaV1;
+  readonly headers?: StandardSchemaV1;
+  readonly cookies?: StandardSchemaV1;
 }
 
 export type Handler<C, R = unknown> = (c: C) => Result<R> | Promise<Result<R>>;
@@ -85,6 +87,13 @@ type Valid<A> = [Extract<Awaited<A>, Response | Error>] extends [never]
       : "guard 只能回傳物件，或不回傳"
   : "要拒絕請求請丟出 HttpError，不要回傳 Response";
 
+/** header 的名稱收到時一律是小寫，schema 寫大寫永遠比對不到。 */
+type LowercaseNames<S extends StandardSchemaV1> = string extends keyof InferInput<S>
+  ? unknown
+  : [Exclude<keyof InferInput<S>, Lowercase<string>>] extends [never]
+    ? unknown
+    : "header 的名稱要用小寫";
+
 /**
  * 還沒寫完的路由。步驟由左到右執行，每一步只能讀前面提供的資料。
  * 每次呼叫都回傳新的物件，所以寫到一半的宣告可以共用。
@@ -124,6 +133,14 @@ export interface RouteBuilder<C, Needs, P extends string, R = unknown> {
   pathParams<S extends StandardSchemaV1>(
     schema: S,
   ): RouteBuilder<C & { pathParams: InferOutput<S> }, Needs, P, R>;
+  /** 驗證 header，加進 c.headers。schema 的名稱要用小寫，重複出現的值會以逗號合併。 */
+  headers<S extends StandardSchemaV1>(
+    schema: S & LowercaseNames<S>,
+  ): RouteBuilder<C & { headers: InferOutput<S> }, Needs, P, R>;
+  /** 驗證 cookie，加進 c.cookies。值會先做 URL 解碼，重複出現的名稱取第一個。 */
+  cookies<S extends StandardSchemaV1>(
+    schema: S,
+  ): RouteBuilder<C & { cookies: InferOutput<S> }, Needs, P, R>;
   /** 寫上 handler，完成宣告。 */
   handle(handler: Handler<C, R>): Route<Needs, P>;
 }
@@ -150,6 +167,14 @@ export interface SocketBuilder<C, Needs, P extends string> {
   pathParams<S extends StandardSchemaV1>(
     schema: S,
   ): SocketBuilder<C & { pathParams: InferOutput<S> }, Needs, P>;
+  /** 驗證 header，加進 c.headers。schema 的名稱要用小寫，重複出現的值會以逗號合併。 */
+  headers<S extends StandardSchemaV1>(
+    schema: S & LowercaseNames<S>,
+  ): SocketBuilder<C & { headers: InferOutput<S> }, Needs, P>;
+  /** 驗證 cookie，加進 c.cookies。值會先做 URL 解碼，重複出現的名稱取第一個。 */
+  cookies<S extends StandardSchemaV1>(
+    schema: S,
+  ): SocketBuilder<C & { cookies: InferOutput<S> }, Needs, P>;
   /** 建立連線後執行，結束時關閉連線。連線中斷或服務關閉時 c.signal 會中止。 */
   handle(handler: (c: C & { socket: Socket }) => void | Promise<void>): Route<Needs, P>;
 }
@@ -203,6 +228,8 @@ function builder(draft: Draft): RouteBuilder<object, never, string> {
     stream: (...types: string[]) => addBody(stream(types), { stream: types }),
     query: (schema: StandardSchemaV1) => add(query(schema), { query: schema }),
     pathParams: (schema: StandardSchemaV1) => add(pathParams(schema), { pathParams: schema }),
+    headers: (schema: StandardSchemaV1) => add(headers(schema), { headers: schema }),
+    cookies: (schema: StandardSchemaV1) => add(cookies(schema), { cookies: schema }),
     handle: (handler: Handler<never>) => ({ ...draft, handler }),
   } as unknown as RouteBuilder<object, never, string>;
 }
@@ -226,6 +253,8 @@ function socket(
       use: (step: never) => wrapped(route.use(step)),
       query: (schema: StandardSchemaV1) => wrapped(route.query(schema)),
       pathParams: (schema: StandardSchemaV1) => wrapped(route.pathParams(schema)),
+      headers: (schema: StandardSchemaV1) => wrapped(route.headers(schema)),
+      cookies: (schema: StandardSchemaV1) => wrapped(route.cookies(schema)),
       handle: (handler: (c: object) => unknown) =>
         route.handle((c) => {
           checkHandshake((c as Base).request, origins);

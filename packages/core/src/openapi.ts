@@ -31,6 +31,14 @@ export interface OpenApiDocument {
 /** OpenAPI 3.1 能表達的方法。 */
 const methods = ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE"];
 
+/** 這些 header 要用各自的方式描述。前三個寫成參數時，OpenAPI 規定要忽略。 */
+const describedElsewhere: Record<string, string> = {
+  accept: "回應的格式寫在 responses",
+  authorization: "登入方式在 guard 用 describeSecurity 標明",
+  "content-type": "請求的格式用 .body、.form 或 .stream 宣告",
+  cookie: "cookie 用 .cookies 宣告",
+};
+
 const successes: Record<number, string> = {
   200: "OK",
   201: "Created",
@@ -163,7 +171,7 @@ function operation(
     return schema && (convert(schema, "input") as Json);
   };
   /** 參數要逐一列出，所以 schema 必須是欄位固定的物件。 */
-  const fields = (name: "query" | "pathParams") => {
+  const fields = (name: "query" | "pathParams" | "headers" | "cookies") => {
     const schema = input(name);
     if (schema === undefined) return { properties: {}, required: [] };
     const { properties, required = [] } = dereference(schema, components);
@@ -172,7 +180,19 @@ function operation(
   };
 
   const pathFields = fields("pathParams").properties;
-  const query = fields("query");
+  const headers = fields("headers");
+  for (const name of Object.keys(headers.properties)) {
+    if (name !== name.toLowerCase()) throw new Error(`header 的名稱要用小寫：${name}`);
+    const reason = describedElsewhere[name];
+    if (reason) throw new Error(`headers 不能包含 ${name}，${reason}`);
+  }
+  const listed = (location: string, { properties, required }: ReturnType<typeof fields>) =>
+    Object.entries(properties).map(([name, schema]) => ({
+      name,
+      in: location,
+      required: required.includes(name),
+      schema,
+    }));
   const parameters = [
     ...[...path.matchAll(/\/:([^/]+)/g)].map(([, name = ""]) => ({
       name,
@@ -180,12 +200,9 @@ function operation(
       required: true,
       schema: pathFields[name] ?? { type: "string" },
     })),
-    ...Object.entries(query.properties).map(([name, schema]) => ({
-      name,
-      in: "query",
-      required: query.required.includes(name),
-      schema,
-    })),
+    ...listed("query", fields("query")),
+    ...listed("header", headers),
+    ...listed("cookie", fields("cookies")),
   ];
   // 路由只會宣告其中一個。
   const form = input("form");
@@ -198,7 +215,7 @@ function operation(
   const problemRef = { $ref: "#/components/schemas/Problem" };
   if (security.length > 0) errors[401] = [problemRef];
   if (content) for (const status of [400, 413, 415]) errors[status] = [problemRef];
-  if (body || schemas.query || schemas.pathParams) {
+  if (body || schemas.query || schemas.pathParams || schemas.headers || schemas.cookies) {
     components.ValidationProblem = validationProblem;
     errors[422] = [{ $ref: "#/components/schemas/ValidationProblem" }];
   }

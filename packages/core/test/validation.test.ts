@@ -7,6 +7,7 @@ import {
   type StandardSchemaV1,
   validate,
 } from "../src/index.ts";
+import { send } from "../src/testing.ts";
 
 const { get: declareGet, post: declarePost } = routes();
 
@@ -113,6 +114,73 @@ test("query 的重複名稱是陣列", async () => {
   expect(await response.json()).toEqual({ q: "soy", tag: ["a", "b"] });
 });
 
+test("header 的名稱是小寫，重複的值以逗號合併", async () => {
+  const route = declareGet("/")
+    .headers(anything)
+    .handle((c) => Response.json([c.headers["x-tenant"], c.headers["x-tag"]]));
+  const request = new Request("http://localhost/", {
+    headers: [
+      ["X-Tenant", "soy"],
+      ["X-Tag", "a"],
+      ["X-Tag", "b"],
+    ],
+  });
+  expect(await (await createApp([route]).fetch(request)).json()).toEqual(["soy", "a, b"]);
+});
+
+const echoCookies = declareGet("/")
+  .cookies(anything)
+  .handle((c) => Response.json(Object.entries(c.cookies)));
+
+test.each<[string, string, [string, string][]]>([
+  [
+    "一般的值",
+    "a=1; b=2",
+    [
+      ["a", "1"],
+      ["b", "2"],
+    ],
+  ],
+  ["重複的名稱取第一個", "a=1; a=2", [["a", "1"]]],
+  ["值可以有等號", "a=b=c==", [["a", "b=c=="]]],
+  [
+    "去掉引號與空白",
+    ' a = "x y" ;b=""',
+    [
+      ["a", "x y"],
+      ["b", ""],
+    ],
+  ],
+  ["單獨一個引號不是成對的引號", 'a="', [["a", '"']]],
+  [
+    "URL 編碼會解碼，解不開的維持原樣",
+    "a=%E8%B1%86;b=100%",
+    [
+      ["a", "豆"],
+      ["b", "100%"],
+    ],
+  ],
+  ["略過沒有等號或沒有名稱的項目", "a; =1;; b=2", [["b", "2"]]],
+  ["__proto__ 只是一般的名稱", "__proto__=1", [["__proto__", "1"]]],
+])("cookie：%s", async (_name, cookie, expected) => {
+  const response = await send(echoCookies, { headers: { cookie } });
+  expect(await response.json()).toEqual(expected);
+});
+
+test("沒有 cookie 時是空物件，header 與 cookie 不符合 schema 回 422", async () => {
+  expect(await (await send(echoCookies)).json()).toEqual([]);
+  const byHeader = declareGet("/")
+    .headers(userSchema)
+    .handle((c) => new Response(c.headers.name));
+  const byCookie = declareGet("/")
+    .cookies(userSchema)
+    .handle((c) => new Response(c.cookies.name));
+  expect((await send(byHeader)).status).toBe(422);
+  expect((await send(byCookie)).status).toBe(422);
+  expect(await (await send(byHeader, { headers: { name: "ann" } })).text()).toBe("ann");
+  expect(await (await send(byCookie, { headers: { cookie: "name=ann" } })).text()).toBe("ann");
+});
+
 test("HttpError 轉成 problem+json，extensions 不能蓋掉標準欄位", async () => {
   logged.length = 0;
   const response = await get("/missing");
@@ -167,4 +235,10 @@ export function typeChecks() {
     .body(userSchema)
     // @ts-expect-error body 的型別來自 schema，沒有 missing
     .handle((c) => Response.json(c.body.missing));
+  const named = <K extends string>(): StandardSchemaV1<{ [name in K]: string }> =>
+    anything as never;
+  declareGet("/").headers(named<"x-tenant">());
+  declareGet("/").headers(named<string>());
+  // @ts-expect-error header 收到時一律是小寫，大寫的名稱比對不到
+  declareGet("/").headers(named<"X-Tenant">());
 }
