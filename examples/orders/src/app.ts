@@ -1,4 +1,4 @@
-import { cors, createApp, type Logger, requestLog, routes } from "@soyts/core";
+import { cors, createApp, type Logger, reply, requestLog, routes } from "@soyts/core";
 import { telemetry } from "@soyts/otel";
 import { swaggerUi } from "@soyts/swagger-ui";
 import * as v from "valibot";
@@ -25,7 +25,7 @@ export function createOrdersApp({ db, tokens, logger, corsOrigins = [], docs }: 
 
   const admin = {
     orders: get("/orders", { responses: { 200: v.array(OrderView) } }).handle(async () =>
-      Response.json(await db.allOrders()),
+      reply(200, await db.allOrders()),
     ),
   };
   const site = [

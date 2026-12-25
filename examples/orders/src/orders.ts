@@ -1,4 +1,4 @@
-import { HttpError, routes, validate } from "@soyts/core";
+import { HttpError, reply, routes, validate } from "@soyts/core";
 import * as v from "valibot";
 import { loadOwnOrderFrom, type SignedIn, transactionOn } from "./auth.ts";
 import type { Database, Order, Tx, User } from "./db.ts";
@@ -39,7 +39,7 @@ export function orderRoutes(db: Database) {
 
   return {
     list: get("/", { responses: { 200: v.array(OrderView) } }).handle(async (c) =>
-      Response.json(await db.ordersOf(c.user.id)),
+      reply(200, await db.ordersOf(c.user.id)),
     ),
     create: post("/", { responses: { 201: OrderView } })
       .body(NewOrder)
@@ -51,7 +51,7 @@ export function orderRoutes(db: Database) {
       .handle(importOrders),
     show: get("/:id", { responses: ownOrder })
       .use(loadOwnOrder)
-      .handle((c) => Response.json(c.order)),
+      .handle((c) => reply(200, c.order)),
     cancel: post("/:id/cancel", { responses: { ...ownOrder, 409: OrderConflict } })
       .use(loadOwnOrder)
       .wrap(transaction)
@@ -61,7 +61,7 @@ export function orderRoutes(db: Database) {
 
 export function createOrder(c: { user: User; tx: Tx; body: v.InferOutput<typeof NewOrder> }) {
   const order = c.tx.insert({ userId: c.user.id, ...c.body });
-  return Response.json(order, { status: 201 });
+  return reply(201, order);
 }
 
 /** 有一行不合規就整批拒絕。 */
@@ -78,7 +78,7 @@ export async function importOrders(c: {
   const orders = (await validate(v.array(NewOrder), rows)).map((order) =>
     c.tx.insert({ userId: c.user.id, ...order }),
   );
-  return Response.json(orders, { status: 201 });
+  return reply(201, orders);
 }
 
 function cancelOrder(c: { order: Order; tx: Tx }) {
@@ -86,5 +86,5 @@ function cancelOrder(c: { order: Order; tx: Tx }) {
     const extensions = { currentStatus: c.order.status };
     throw new HttpError(409, { detail: "訂單已經取消", extensions });
   }
-  return Response.json(c.tx.cancel(c.order.id));
+  return reply(200, c.tx.cancel(c.order.id));
 }
