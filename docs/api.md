@@ -109,9 +109,49 @@ const { get } = routes<SignedIn>();
 export const reports = [get("/mine").handle((c) => Response.json(c.user.id))];
 ```
 
-## 檔案上傳
+## 表單
 
-`.form(schema)` 讀取 `multipart/form-data`，結果放進 `c.form`。欄位是字串或標準的 `File`：
+`.form(schema)` 讀取表單，結果放進 `c.form`。兩種格式都接受，不必另外設定：
+
+| Content-Type | 用途 |
+|---|---|
+| `application/x-www-form-urlencoded` | HTML 表單的預設格式、OAuth 2.0 的 token 端點、Slack 和 Twilio 等 webhook。不能傳檔案 |
+| `multipart/form-data` | [檔案上傳](#檔案上傳) |
+
+```ts
+const TokenRequest = v.object({
+  grant_type: v.literal("client_credentials"),
+  scope: v.optional(v.string()),
+});
+
+post("/token").form(TokenRequest).handle((c) => issueToken(c.form));
+```
+
+- 文字欄位都是字串，數字要在 schema 裡轉換。
+- 重複出現的名稱是陣列，只有一個時不是。可以重複的欄位兩種都要接受：`v.union([v.string(), v.array(v.string())])`。
+- 格式錯誤回 400，超過上限回 413，不是這兩種格式回 415，不符合 schema 回 422。
+- webhook 的簽章若是對原始內容計算，在 `.form` 前面的 guard 用 `await c.request.clone().text()` 取得。
+- 一條路由只能宣告一個 `.body`、`.form` 或 `.stream`，否則宣告時報錯。
+
+### 防範 CSRF
+
+**用 cookie 登入時，`.form` 的路由要另外防範 CSRF。** 別的網站可以讓瀏覽器直接送出這兩種表單，不會先發預檢，cookie 也可能一起帶上。用 `Authorization` header 登入，或像 webhook 一樣檢查簽章的路由不受影響。
+
+登入的 cookie 設定 `SameSite=Lax` 或 `Strict`，再用 guard 擋下其他網站送來的請求：
+
+```ts
+function rejectCrossSite(c: { request: Request }) {
+  if (c.request.headers.get("sec-fetch-site") === "cross-site") throw new HttpError(403);
+}
+```
+
+- 瀏覽器只在 HTTPS 和 localhost 送出 `Sec-Fetch-Site`，太舊的瀏覽器也沒有，所以兩種做法要一起用。
+- 同一個網域的其他子網域是 `same-site`，上例會放行。子網域不可信任時也要擋下。
+- 沒有 body 的 `POST` 和接受 `text/plain`、`*/*` 的 `.stream` 有同樣的風險。`.body` 只接受 JSON，瀏覽器會先發預檢。
+
+### 檔案上傳
+
+檔案只能用 `multipart/form-data` 傳送，收到的是標準的 `File`：
 
 ```ts
 const Avatar = v.object({
@@ -132,11 +172,8 @@ post("/avatar", { maxBodyBytes: 6_000_000 })
 - 接收 body 的時間也算在 `timeoutMs`（預設 30 秒）裡，要讓慢速網路傳完就放寬。
 - 需要登入的上傳，把 guard 放在 `.form` 前面，沒有登入就不會讀取檔案。
 - **`file.name` 和 `file.type` 由用戶端決定，不可信任。** 不要拿檔名組路徑，存檔時自己產生名稱。格式很重要時檢查檔案內容。
-- 重複出現的名稱是陣列，只有一個時不是。接收多個檔案的欄位兩種都要接受：`v.union([v.file(), v.array(v.file())])`。
-- 文字欄位都是字串，數字要在 schema 裡轉換。
+- 接收多個檔案的欄位，單一檔案和陣列都要接受：`v.union([v.file(), v.array(v.file())])`。
 - 沒有選檔案的欄位視為沒有送出，schema 用 `v.optional`。Workers 收到的是空字串，見 [deployment.md](deployment.md#cloudflare-workers)。
-- 格式錯誤回 400，超過上限回 413，不是 multipart 回 415，不符合 schema 回 422。
-- 一條路由只能宣告一個 `.body`、`.form` 或 `.stream`，否則宣告時報錯。
 
 ### 大檔案
 
@@ -258,7 +295,7 @@ group("/", [cors({ origins: ["https://app.example.com"] }), telemetry(), request
 - 放在其他 `wrap` 前面。否則逾時的 503 不會帶 CORS header。放在最前面時，預檢不會出現在 log 和 trace。
 - `cors` 只放在某個前綴時，用 `bypasses` 寫在 `group` 外面的路由不會帶 CORS header。
 - handler 自己設定了 `Access-Control-Allow-Origin` 就保留。
-- **CORS 不能防止 CSRF。** 不在名單的網站只是讀不到回應，請求仍可能執行。用 cookie 登入時要另外防範。
+- **CORS 不能防止 CSRF。** 不在名單的網站只是讀不到回應，請求仍可能執行。用 cookie 登入時要[另外防範](#防範-csrf)。
 
 ## 過濾回應
 
@@ -311,6 +348,7 @@ post("/", { responses: { 201: Order, 404: "找不到商品", 409: OutOfStock } }
 - 每條路由都有 `default`，代表其他錯誤，例如 guard 丟出的 403。要單獨列出就寫進 `responses`，共用的部分用物件展開。
 - 有 2xx schema 的路由會照著[過濾回應](#過濾回應)。其他宣告只用來產生文件，執行時不檢查。
 - SSE 寫 `200: events({ … })`，列為 `text/event-stream`。OpenAPI 3.1 不能描述單一事件，各事件的格式放在擴充欄位 `x-events`。
+- `.form` 列出兩種格式。schema 有檔案欄位（`format: "binary"`）時只列 `multipart/form-data`。
 - `hidden: true` 的路由不列入文件。
 - `*name` 路由和無法轉換的 schema 會讓產生失敗，不會默默略過。
 
@@ -353,7 +391,7 @@ expect(response.status).toBe(422);
 ```
 
 - `given` 是外層 `group` 會提供的資料，`params` 是路徑參數。漏給時編譯失敗。
-- `body` 以 JSON 送出。測試上傳時給 `FormData` 或 `Blob`，會原樣送出。
+- `body` 以 JSON 送出。測試表單和上傳時給 `URLSearchParams`、`FormData` 或 `Blob`，會原樣送出。
 - 驗證、步驟、時限與錯誤轉換都和正式執行相同。5xx 的原因寫進 `logger`，預設是 `console`。
 - WebSocket 用 `connect`，參數和 `send` 相同，不必啟動伺服器。被拒絕時丟出錯誤，`cause` 是收到的 `Response`：
 

@@ -22,7 +22,7 @@ type Args<T> = object extends T
 
 export type SendInput<Needs, P extends string> = Given<Needs> &
   PathParams<AllParams<Needs, P>> & {
-    /** FormData 和 Blob 原樣送出，其他的以 JSON 送出。 */
+    /** FormData、URLSearchParams 和 Blob 原樣送出，其他的以 JSON 送出。 */
     body?: unknown;
     query?: Record<string, string>;
     headers?: Record<string, string>;
@@ -79,7 +79,10 @@ function prepare(route: Route<never>, input: object = {}, options?: AppOptions) 
   });
   const search = new URLSearchParams(query).toString();
   const init: RequestInit =
-    body === undefined || body instanceof FormData || body instanceof Blob
+    body === undefined ||
+    body instanceof FormData ||
+    body instanceof URLSearchParams ||
+    body instanceof Blob
       ? { headers, ...(body !== undefined && { body }) }
       : {
           headers: { "content-type": "application/json", ...headers },

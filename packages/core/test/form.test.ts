@@ -90,10 +90,42 @@ test.each([
   expect((await sendRaw(body)).status).toBe(400);
 });
 
-test("Content-Type 沒有 boundary 回 400，不是 multipart 回 415", async () => {
+test("Content-Type 沒有 boundary 回 400，不是表單回 415", async () => {
   expect((await sendRaw("--X--\r\n", "multipart/form-data")).status).toBe(400);
-  expect((await sendRaw("a=1", "application/x-www-form-urlencoded")).status).toBe(415);
+  expect((await sendRaw("a=1", "text/plain")).status).toBe(415);
   expect((await send(upload, { body: {} })).status).toBe(415);
+});
+
+test("urlencoded 的欄位都是字串，重複的名稱是陣列", async () => {
+  const type = "Application/X-WWW-Form-Urlencoded; charset=UTF-8";
+  const response = await sendRaw("note=a+b%26%E4%B8%AD&many=1&many=2&empty=&flag&bad%=%zz", type);
+  expect(await response.json()).toEqual({
+    note: "a b&中",
+    many: ["1", "2"],
+    empty: "",
+    flag: "",
+    "bad%": "%zz",
+  });
+  expect(await (await sendRaw("", type)).json()).toEqual({});
+});
+
+test("urlencoded 不符合 schema 回 422，超過上限回 413", async () => {
+  const status = async (fields: Record<string, string>) =>
+    (await send(upload, { body: new URLSearchParams(fields) })).status;
+  expect(await status({ ok: "1" })).toBe(200);
+  expect(await status({ bad: "1" })).toBe(422);
+  expect(await status({ a: "a".repeat(5000) })).toBe(413);
+});
+
+test("guard 可以先用 clone 讀原始內容，例如檢查 webhook 簽章", async () => {
+  const seen: string[] = [];
+  const route = post("/")
+    .use(async (c) => void seen.push(await c.request.clone().text()))
+    .form(fields)
+    .handle(describeFields);
+  const response = await send(route, { body: new URLSearchParams({ text: "a b" }) });
+  expect(await response.json()).toEqual({ text: "a b" });
+  expect(seen).toEqual(["text=a+b"]);
 });
 
 test("超過上限回 413，沒有 Content-Length 也一樣", async () => {

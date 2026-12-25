@@ -19,7 +19,8 @@ export function body<S extends StandardSchemaV1>(schema: S) {
 }
 
 /**
- * 讀取並驗證 multipart/form-data，加進 c.form。欄位是字串或 File，重複出現的名稱會是陣列。
+ * 讀取並驗證表單，加進 c.form。接受 multipart/form-data 和 application/x-www-form-urlencoded。
+ * 欄位是字串或 File，重複出現的名稱會是陣列。
  * 整個 body 會留在記憶體裡，大小上限由路由的 maxBodyBytes 決定。
  */
 export function form<S extends StandardSchemaV1>(schema: S) {
@@ -95,9 +96,15 @@ function mediaTypeOf(request: Request): string {
   return request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
+const multipart = "multipart/form-data";
+const urlencoded = "application/x-www-form-urlencoded";
+
 async function readForm(request: Request): Promise<[string, string | File][]> {
-  if (mediaTypeOf(request) !== "multipart/form-data") {
-    throw new HttpError(415, { detail: "Content-Type 必須是 multipart/form-data" });
+  const mediaType = mediaTypeOf(request);
+  // 任何文字都能解析，沒有格式錯誤。
+  if (mediaType === urlencoded) return [...new URLSearchParams(await request.text())];
+  if (mediaType !== multipart) {
+    throw new HttpError(415, { detail: `Content-Type 必須是 ${multipart} 或 ${urlencoded}` });
   }
   let data: FormData;
   try {
