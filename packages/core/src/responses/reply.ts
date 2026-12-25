@@ -1,7 +1,7 @@
-import { ValidationError } from "./errors.ts";
+import { ValidationError } from "../request/errors.ts";
+import type { InferInput, StandardSchemaV1 } from "../steps/standard-schema.ts";
+import { validate } from "../steps/validation.ts";
 import { type EventSchemas, EventStream } from "./events.ts";
-import type { InferInput, StandardSchemaV1 } from "./standard-schema.ts";
-import { validate } from "./validation.ts";
 
 export type Responses = Readonly<Record<number, StandardSchemaV1 | EventSchemas | string>>;
 

@@ -1,10 +1,10 @@
-import { type AppOptions, createApp } from "./app.ts";
-import { noConnection } from "./connection.ts";
-import type { Base } from "./context.ts";
+import { noConnection } from "./app/connection.ts";
+import { type AppOptions, createApp } from "./app/create-app.ts";
+import { type Route, routes } from "./app/routes.ts";
+import type { Base } from "./request/context.ts";
+import type { Receiver, SocketMessage, Upgrade } from "./responses/socket.ts";
 import { canonicalSegment } from "./router/path.ts";
 import type { Params } from "./router/pattern.ts";
-import { type Route, routes } from "./routes.ts";
-import type { Receiver, SocketMessage, Upgrade } from "./socket.ts";
 
 /** 外層 group 要提供的資料，不含框架自己放的欄位。 */
 type Outer<Needs> = Omit<Needs, keyof Base>;

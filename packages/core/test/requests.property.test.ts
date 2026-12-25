@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import { plainAddress } from "../src/connection.ts";
+import { plainAddress } from "../src/app/connection.ts";
 import { createApp, routes, type StandardSchemaV1 } from "../src/index.ts";
 
 const RUNS = Number(process.env.RUNS ?? 1000);

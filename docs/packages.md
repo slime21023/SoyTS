@@ -74,7 +74,7 @@ await run(myService, { logger: createJsonLogger() });
 
 ## 可觀測性
 
-- 每個回應都有 `X-Request-ID`，handler 用 `c.requestId`，只有 `request` 的地方用 `getRequestId(request)`。請求帶了格式正確的值就沿用，所以它只能用來追查，不能當成可信的識別。
+- 每個回應都有 `X-Request-ID`，步驟和 handler 用 `c.requestId`。請求帶了格式正確的值就沿用，所以它只能用來追查，不能當成可信的識別。
 - 請求 log 要把 `requestLog()` 放進 `group("/", …)` 才有。記路徑和路由樣式，不記 query string、header 和 body。
 - `createJsonLogger()` 每筆輸出一行 JSON。預設的 logger 是 `console`。
 - 深層的程式要帶請求 ID 時，由 handler 往下傳。`core` 不使用 `AsyncLocalStorage`。

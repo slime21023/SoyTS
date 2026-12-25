@@ -1,5 +1,14 @@
-import type { App } from "./app.ts";
-import type { Upgrade } from "./socket.ts";
+import type { Upgrade } from "../responses/socket.ts";
+
+/** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
+export interface App {
+  fetch(request: Request): Response | Promise<Response>;
+  /**
+   * adapter 改呼叫這個，才有用戶端位址、關閉通知和 WebSocket。省略時 adapter 呼叫 fetch。
+   * 自己包裝 createApp 的結果時，兩個都要轉交。
+   */
+  serve?(request: Request, connection: Connection): Response | Promise<Response>;
+}
 
 /** adapter 提供的連線資料。每一項都要寫出來，做不到的寫 undefined。 */
 export interface Connection {

@@ -1,8 +1,8 @@
-import type { Base } from "./context.ts";
-import { toProblemResponse } from "./errors.ts";
-import { clientGone } from "./limits.ts";
-import type { Logger } from "./logger.ts";
-import type { Wrap } from "./pipeline.ts";
+import type { Logger } from "../logger.ts";
+import type { Base } from "../request/context.ts";
+import { toProblemResponse } from "../request/errors.ts";
+import { clientGone } from "../request/limits.ts";
+import type { Wrap } from "../request/pipeline.ts";
 
 export interface RequestLogOptions {
   logger?: Logger;

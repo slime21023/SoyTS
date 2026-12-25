@@ -1,5 +1,5 @@
+import type { Logger } from "../logger.ts";
 import type { Lifecycle } from "./lifecycle.ts";
-import type { Logger } from "./logger.ts";
 
 /** 關閉失敗或太久時只記警告，不算服務關閉失敗。用在送出監控資料這類元件。 */
 export function bestEffortStop(

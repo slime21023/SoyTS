@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { noConnection } from "../src/connection.ts";
+import { noConnection } from "../src/app/connection.ts";
 import { serve } from "../src/host.ts";
 import { behindProxy, createApp, routes } from "../src/index.ts";
 

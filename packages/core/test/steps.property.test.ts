@@ -3,7 +3,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
 import { createApp, HttpError, routes, wrap } from "../src/index.ts";
-import { reserved } from "../src/pipeline.ts";
+import { reserved } from "../src/request/pipeline.ts";
 
 const RUNS = Number(process.env.RUNS ?? 1000);
 const { get, group } = routes();
