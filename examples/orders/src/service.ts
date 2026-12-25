@@ -2,6 +2,7 @@ import { type DefineService, validate } from "@soyts/core";
 import { createOrdersApp } from "./app.ts";
 import { ConfigSchema } from "./config.ts";
 import { memoryDatabase } from "./db.ts";
+import document from "./openapi.json" with { type: "json" };
 import { exportTelemetry } from "./telemetry.ts";
 import { createTokens, hashPassword } from "./token.ts";
 
@@ -18,7 +19,12 @@ export const ordersService = (async ({ env, logger }) => {
   );
   const endpoint = config.OTEL_EXPORTER_OTLP_ENDPOINT;
   return {
-    app: createOrdersApp({ db, tokens, logger }),
+    app: createOrdersApp({
+      db,
+      tokens,
+      logger,
+      docs: { path: config.DOCS_PATH, document },
+    }),
     port: config.PORT,
     hostname: config.HOST,
     parts: endpoint === undefined ? [] : [exportTelemetry(endpoint, logger)],

@@ -8,6 +8,20 @@ import { body, pathParams, query } from "./validation.ts";
 export interface RouteOptions extends Partial<Limits> {
   /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */
   bypasses?: readonly string[];
+  /**
+   * 各狀態碼的回應，只用來產生 OpenAPI 文件，執行時不檢查。
+   * 字串是說明；schema 是 JSON body 的格式，4xx 與 5xx 則是 HttpError 的 extensions。
+   */
+  responses?: Readonly<Record<number, StandardSchemaV1 | string>>;
+  /** 不列入 OpenAPI 文件。 */
+  hidden?: boolean;
+}
+
+/** 路由用來驗證請求的 schema。 */
+export interface RequestSchemas {
+  readonly body?: StandardSchemaV1;
+  readonly query?: StandardSchemaV1;
+  readonly pathParams?: StandardSchemaV1;
 }
 
 export type Handler<C> = (c: C) => Response | Promise<Response>;
@@ -20,6 +34,7 @@ export interface Route<in Needs, P extends string = string> {
   readonly steps: readonly AnyStep[];
   readonly handler: Handler<never>;
   readonly options: RouteOptions;
+  readonly schemas: RequestSchemas;
   /** 只給型別檢查用，執行時不存在。 */
   readonly needs?: ((c: Needs) => void) | undefined;
 }
@@ -111,13 +126,18 @@ export interface Routes<C> {
 type Draft = Omit<Route<never>, "handler">;
 
 function builder(draft: Draft): RouteBuilder<object, never, string> {
-  const add = (step: AnyStep) => builder({ ...draft, steps: [...draft.steps, step] });
+  const add = (step: AnyStep, schemas?: RequestSchemas) =>
+    builder({
+      ...draft,
+      steps: [...draft.steps, step],
+      schemas: { ...draft.schemas, ...schemas },
+    });
   return {
-    use: add,
-    wrap: add,
-    body: (schema: StandardSchemaV1) => add(body(schema)),
-    query: (schema: StandardSchemaV1) => add(query(schema)),
-    pathParams: (schema: StandardSchemaV1) => add(pathParams(schema)),
+    use: (step: AnyStep) => add(step),
+    wrap: (step: AnyStep) => add(step),
+    body: (schema: StandardSchemaV1) => add(body(schema), { body: schema }),
+    query: (schema: StandardSchemaV1) => add(query(schema), { query: schema }),
+    pathParams: (schema: StandardSchemaV1) => add(pathParams(schema), { pathParams: schema }),
     handle: (handler: Handler<never>) => ({ ...draft, handler }),
   } as unknown as RouteBuilder<object, never, string>;
 }
@@ -125,7 +145,7 @@ function builder(draft: Draft): RouteBuilder<object, never, string> {
 const on =
   (method: string) =>
   (path: string, options: RouteOptions = {}) =>
-    builder({ kind: "route", method, path, steps: [], options });
+    builder({ kind: "route", method, path, steps: [], options, schemas: {} });
 
 const declarations = {
   get: on("GET"),

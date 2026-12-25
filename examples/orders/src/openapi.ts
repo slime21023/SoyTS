@@ -1,0 +1,21 @@
+// 產生 openapi.json 時才執行，不進執行檔。
+import { openapi } from "@soyts/core/openapi";
+import { toJsonSchema } from "@valibot/to-json-schema";
+import type * as v from "valibot";
+import { createOrdersApp } from "./app.ts";
+import { memoryDatabase } from "./db.ts";
+import { createTokens } from "./token.ts";
+
+// 只讀取路由，不會處理請求，所以相依用假的就好。
+const app = createOrdersApp({
+  db: memoryDatabase([]),
+  tokens: await createTokens("只用來產生文件"),
+  logger: console,
+});
+
+export default openapi(app, {
+  info: { title: "Orders", version: "1.0.0" },
+  // Valibot 沒有內建 JSON Schema 轉換。
+  convert: (schema, direction) =>
+    toJsonSchema(schema as v.GenericSchema, { typeMode: direction, target: "draft-2020-12" }),
+});

@@ -1,4 +1,4 @@
-export { type App, type AppOptions, createApp } from "./app.ts";
+export { type App, type AppOptions, type AssembledApp, createApp, type RouteInfo } from "./app.ts";
 export { bestEffortStop } from "./best-effort.ts";
 export { getClientAddress, setClientAddress } from "./client-address.ts";
 export type { Base, Context } from "./context.ts";
@@ -24,6 +24,7 @@ export {
   type Handler,
   type Item,
   type Items,
+  type RequestSchemas,
   type Route,
   type RouteBuilder,
   type RouteOptions,

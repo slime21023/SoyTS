@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "soyts dev src/main.ts",
-    "build": "soyts build src/main.ts --outfile dist/orders",
+    "dev": "soyts dev src/main.ts --openapi src/openapi.ts",
+    "build": "soyts build src/main.ts --outfile dist/orders --openapi src/openapi.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test"
   },
@@ -25,6 +25,7 @@
   "devDependencies": {
     "@soyts/cli": "workspace:*",
     "@types/bun": "catalog:",
+    "@valibot/to-json-schema": "^1.8.1",
     "typescript": "catalog:"
   }
 }

@@ -58,18 +58,18 @@ function setMessage(expression: string) {
   );
 }
 
-test("存檔就重啟，型別錯誤時不執行，修好後恢復", async () => {
+/** 執行 soyts dev，收集輸出。 */
+function start(args: string[]) {
   const runner = `import { main } from ${JSON.stringify(join(import.meta.dir, "..", "src", "index.ts"))};
-process.exit(await main(["dev", "main.ts"]));`;
+process.exit(await main(${JSON.stringify(["dev", ...args])}));`;
   const child = Bun.spawn([process.execPath, "-e", runner], {
     cwd: directory,
     stdout: "pipe",
     stderr: "pipe",
   });
-
-  let output = "";
+  const log = { text: "" };
   const collect = async (stream: ReadableStream<Uint8Array>) => {
-    for await (const chunk of stream) output += new TextDecoder().decode(chunk);
+    for await (const chunk of stream) log.text += new TextDecoder().decode(chunk);
   };
   void collect(child.stdout);
   void collect(child.stderr);
@@ -77,30 +77,34 @@ process.exit(await main(["dev", "main.ts"]));`;
   const waitFor = async (pattern: RegExp, from: number) => {
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
-      const found = output.slice(from).match(pattern);
+      const found = log.text.slice(from).match(pattern);
       if (found) return found;
       await Bun.sleep(50);
     }
-    throw new Error(`等不到 ${pattern}，輸出：\n${output}`);
+    throw new Error(`等不到 ${pattern}，輸出：\n${log.text}`);
   };
   const started = async (from: number) => (await waitFor(/up (\S+)/, from))[1] as string;
+  return { child, log, waitFor, started };
+}
 
+test("存檔就重啟，型別錯誤時不執行，修好後恢復", async () => {
+  const { child, log, waitFor, started } = start(["main.ts"]);
   try {
     let url = await started(0);
     expect(await (await fetch(url)).text()).toBe("v1");
 
-    let mark = output.length;
+    let mark = log.text.length;
     await setMessage('"v2"');
     url = await started(mark);
-    expect(output.slice(mark)).toContain("closing v1");
+    expect(log.text.slice(mark)).toContain("closing v1");
     expect(await (await fetch(url)).text()).toBe("v2");
 
-    mark = output.length;
+    mark = log.text.length;
     await setMessage("3");
     await waitFor(/TS2322/, mark);
     await expect(fetch(url)).rejects.toThrow();
 
-    mark = output.length;
+    mark = log.text.length;
     await setMessage('"v3"');
     url = await started(mark);
     expect(await (await fetch(`${url}exit`)).text()).toBe("v3");
@@ -110,6 +114,54 @@ process.exit(await main(["dev", "main.ts"]));`;
   }
 }, 90_000);
 
+test("--openapi 先產生文件，之後隨原始碼更新，出錯後修好會恢復", async () => {
+  await setMessage('"v1"');
+  await Bun.write(
+    join(directory, "api.ts"),
+    `import { message } from "./message.ts";
+if (message === "bad") throw new Error("無法表達");
+export default { title: message };
+`,
+  );
+  await Bun.write(
+    join(directory, "documented.ts"),
+    `import document from "./api.json" with { type: "json" };
+const server = Bun.serve({
+  port: 0,
+  fetch: (request) => {
+    if (new URL(request.url).pathname === "/exit") setTimeout(() => process.exit(0), 50);
+    return Response.json(document);
+  },
+});
+setTimeout(() => process.exit(1), 60_000).unref();
+console.log("up", server.url.href);
+`,
+  );
+  const { child, log, waitFor, started } = start(["documented.ts", "--openapi", "api.ts"]);
+  try {
+    let url = await started(0);
+    expect(await (await fetch(url)).json()).toEqual({ title: "v1" });
+
+    let mark = log.text.length;
+    await setMessage('"bad"');
+    await waitFor(/無法表達/, mark);
+
+    // --check 也監看 tsconfig 裡的檔案，所以可能先帶著舊文件重啟一次，等文件更新後的那次。
+    mark = log.text.length;
+    await setMessage('"v2"');
+    const updated = await waitFor(/已更新 api\.json[\s\S]*?up (\S+)/, mark);
+    url = updated[1] as string;
+    expect(await (await fetch(url)).json()).toEqual({ title: "v2" });
+
+    await fetch(`${url}exit`);
+    expect(await child.exited).toBe(0);
+  } finally {
+    child.kill();
+  }
+}, 90_000);
+
 test("entry 不存在時直接結束", async () => {
-  expect(await main(["dev", join(directory, "missing.ts")])).toBe(1);
+  const missing = join(directory, "missing.ts");
+  expect(await main(["dev", missing])).toBe(1);
+  expect(await main(["dev", join(directory, "main.ts"), "--openapi", missing])).toBe(1);
 });

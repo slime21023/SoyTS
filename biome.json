@@ -25,6 +25,6 @@
     }
   ],
   "files": {
-    "includes": ["**", "!**/*.md", "!**/generated.cjs", "!router-prototype"]
+    "includes": ["**", "!**/*.md", "!**/generated.cjs", "!**/openapi.json", "!router-prototype"]
   }
 }
