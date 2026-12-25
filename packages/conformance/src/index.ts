@@ -227,6 +227,40 @@ export const cases: readonly Case[] = [
     },
   },
   {
+    name: "form 分得出超過上限、格式錯誤與用戶端斷線",
+    run: async (createServer) => {
+      const logged: unknown[] = [];
+      const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
+      const app = createApp(
+        [
+          declarePost("/", { maxBodyBytes: 1024 })
+            .form(anything)
+            .handle(() => new Response()),
+        ],
+        { logger },
+      );
+      await serving(createServer, app, async (server) => {
+        const status = async (body: string | ReadableStream<Uint8Array>) => {
+          const init: RequestInit & { duplex: "half" } = {
+            method: "POST",
+            headers: { "content-type": "multipart/form-data; boundary=X" },
+            body,
+            duplex: "half",
+          };
+          return (await fetch(server.url, init)).status;
+        };
+        assert.equal(await status("a".repeat(2048)), 413);
+        assert.equal(await status(chunked(1)), 413);
+        assert.equal(await status("不是 multipart"), 400);
+        const head =
+          "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=X\r\n";
+        await partial(server, `${head}content-length: 100\r\n\r\n--X\r\n`, true);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.deepEqual(logged, []);
+      });
+    },
+  },
+  {
     name: "body 的大小只由 app 限制",
     run: (createServer) => {
       const app = createApp([
@@ -391,6 +425,77 @@ export const cases: readonly Case[] = [
         }
         assert.deepEqual(seen, ["/public", "/public", "/public"]);
       });
+    },
+  },
+  {
+    name: "小型回應附上 Content-Length，串流的第一塊立刻送出",
+    run: (createServer) => {
+      const finish = Promise.withResolvers<void>();
+      const app = createApp([
+        get("/small").handle(() => new Response("soy")),
+        get("/stream").handle(
+          () =>
+            new Response(
+              new ReadableStream({
+                async start(controller) {
+                  controller.enqueue(new TextEncoder().encode("first"));
+                  await finish.promise;
+                  controller.enqueue(new TextEncoder().encode("second"));
+                  controller.close();
+                },
+              }),
+            ),
+        ),
+      ]);
+      return serving(createServer, app, async (server) => {
+        const small = await fetch(new URL("/small", server.url));
+        assert.equal(small.headers.get("content-length"), "3");
+        assert.equal(await small.text(), "soy");
+
+        const reading = fetch(new URL("/stream", server.url)).then(async (response) => {
+          const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+          return { reader, first: await reader.read() };
+        });
+        const received = await within(1000, reading);
+        finish.resolve();
+        assert.ok(received !== "逾時");
+        const decoder = new TextDecoder();
+        assert.equal(decoder.decode(received.first.value), "first");
+        assert.equal(decoder.decode((await received.reader.read()).value), "second");
+        assert.equal((await received.reader.read()).done, true);
+      });
+    },
+  },
+  {
+    name: "回應串流到一半用戶端中斷，來源會停止，c.signal 會中止",
+    run: async (createServer) => {
+      // 一種等著下一塊，一種因為用戶端沒有在讀而塞住。
+      for (const endless of [false, true]) {
+        const cancelled = Promise.withResolvers<void>();
+        const aborted = Promise.withResolvers<void>();
+        const app = createApp([
+          get("/").handle((c) => {
+            c.signal.addEventListener("abort", () => aborted.resolve());
+            return new Response(
+              new ReadableStream({
+                start: (controller) => controller.enqueue(new Uint8Array(1024)),
+                pull(controller) {
+                  if (endless) controller.enqueue(new Uint8Array(64 * 1024));
+                },
+                cancel: () => cancelled.resolve(),
+              }),
+            );
+          }),
+        ]);
+        await serving(createServer, app, async (server) => {
+          const client = new AbortController();
+          await fetch(server.url, { signal: client.signal });
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          client.abort();
+          const stopped = Promise.all([cancelled.promise, aborted.promise]);
+          assert.notEqual(await within(1000, stopped), "逾時");
+        });
+      }
     },
   },
   {
