@@ -1,4 +1,4 @@
-import { type Base, type Context, describeSecurity, HttpError, wrap } from "@soyts/core";
+import { type Base, type Context, describeSecurity, HttpError, reply, wrap } from "@soyts/core";
 import * as v from "valibot";
 import type { Database, Order, Tx, User } from "./db.ts";
 import { hashPassword, type Tokens } from "./token.ts";
@@ -56,6 +56,6 @@ export function loginWith(db: Database, tokens: Tokens) {
     if (!user || user.passwordHash !== (await hashPassword(c.body.password))) {
       throw new HttpError(401, { detail: "帳號或密碼錯誤" });
     }
-    return Response.json({ token: await tokens.issue(user.id) });
+    return reply(200, { token: await tokens.issue(user.id) });
   };
 }

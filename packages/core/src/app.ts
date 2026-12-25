@@ -13,6 +13,7 @@ import {
 } from "./limits.ts";
 import type { Logger } from "./logger.ts";
 import { type AnyStep, type Chain, run } from "./pipeline.ts";
+import { filterReply } from "./reply.ts";
 import { getRequestId } from "./request-id.ts";
 import { withDefaultHeaders } from "./response-headers.ts";
 import { type AuditedRoute, audit, auditScopes, type Zone } from "./router/audit.ts";
@@ -88,13 +89,22 @@ export function createApp(
 
   const addRoute = (route: Route<never>, prefix: string, inherited: readonly AnyStep[]) => {
     const { method, handler, schemas, options } = route;
-    const { bypasses = [], responses: _, hidden: __, ...limits } = options;
+    const { bypasses = [], responses, hidden: __, ...limits } = options;
     const path = join(prefix, route.path) || "/";
     const steps = [...inherited, ...route.steps];
     checkMethod(method);
     assertNoCors(`${method} ${path}`, route.steps);
     assertLimits({ ...defaults, ...limits });
-    routes.push({ method, path, endpoint: { steps, handler, route: path, limits } });
+    routes.push({
+      method,
+      path,
+      endpoint: {
+        steps,
+        handler: filterReply(`${method} ${path}`, handler, responses),
+        route: path,
+        limits,
+      },
+    });
     infos.push({ method, path, schemas, options, security: securityOf(steps) });
     audited.push({
       label: `${method} ${path}`,

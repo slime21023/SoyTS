@@ -16,6 +16,7 @@ export { defaultLimits, type Limits } from "./limits.ts";
 export { createJsonLogger, type JsonLoggerOptions, type Logger } from "./logger.ts";
 export type { Guard, Next, Wrap } from "./pipeline.ts";
 export { behindProxy, type ProxyOptions } from "./proxy.ts";
+export { type Reply, reply } from "./reply.ts";
 export { getRequestId } from "./request-id.ts";
 export { type RequestLogOptions, requestLog } from "./request-log.ts";
 export { GuardBypassError } from "./router/audit.ts";

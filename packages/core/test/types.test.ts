@@ -4,6 +4,7 @@ import {
   type Context,
   createApp,
   HttpError,
+  reply,
   routes,
   type StandardSchemaV1,
   wrap,
@@ -86,6 +87,8 @@ test("每個請求有自己的 c", async () => {
   expect(bodies).toEqual(["a:1", "b:1"]);
 });
 
+const named = {} as StandardSchemaV1<{ name: string }>;
+
 // 以下只做型別檢查，不會執行。每個 @ts-expect-error 代表應該編譯失敗的寫法。
 const schema: StandardSchemaV1<unknown, { name: string }> = {
   "~standard": {
@@ -155,4 +158,23 @@ export function typeChecks() {
   get("/i").use(() => ({ params: {} }));
   // @ts-expect-error 忘了 handle
   createApp([get("/j")]);
+
+  // 有 2xx schema 就回傳 reply()，多出的欄位可以交出，送出前會移除。
+  const row = { name: "a", secret: "b" };
+  const shared = { 200: named, 404: "找不到" };
+  get("/k", { responses: shared }).handle(() => reply(200, row));
+  get("/k", { responses: { ...shared, 409: named } }).handle(async () => reply(200, row));
+  get("/k", { responses: { 200: named, 202: named, 304: "未變更" } }).handle((c) => {
+    if (c.route) return new Response(null, { status: 304 });
+    return c.requestId ? reply(200, row) : reply(202, row);
+  });
+  get("/k", { responses: { 200: "CSV 檔" } }).handle(() => new Response("a,b"));
+  // @ts-expect-error 有 schema 就不能自己產生 Response
+  get("/k", { responses: shared }).handle(() => Response.json(row));
+  // @ts-expect-error 少了 name
+  get("/k", { responses: shared }).handle(() => reply(200, { secret: "b" }));
+  // @ts-expect-error 沒有宣告 201
+  get("/k", { responses: shared }).handle(() => reply(201, row));
+  // @ts-expect-error 沒有宣告 responses
+  get("/k").handle(() => reply(200, row));
 }
