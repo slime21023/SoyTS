@@ -21,7 +21,7 @@ function createMemoryCounter(): VisitCounter {
 // 這類工作每個副本都執行的話會重複寄送，所以要能用設定關掉。
 const dailyReport = (logger: Logger): Job => ({
   name: "每日報表",
-  cron: "@daily",
+  cron: "0 0 * * *",
   run: async () => logger.info("送出每日報表"),
 });
 

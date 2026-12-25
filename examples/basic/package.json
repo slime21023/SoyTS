@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "soyts dev src/main.ts",
+    "dev:workers": "wrangler dev",
     "build": "soyts build src/main.ts --outfile dist/basic",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test"
@@ -17,6 +18,7 @@
   "devDependencies": {
     "@soyts/cli": "workspace:*",
     "@types/bun": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "wrangler": "^4.177.0"
   }
 }
