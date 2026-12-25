@@ -23,6 +23,12 @@ export default openapi(app, {
       // JSON Schema 沒有檔案型別。這個寫法讓 Swagger UI 顯示選擇檔案的按鈕。
       overrideSchema: ({ valibotSchema }) =>
         valibotSchema.type === "file" ? { type: "string", format: "binary" } : undefined,
-      ignoreActions: ["max_size"],
+      overrideAction: ({ valibotAction, jsonSchema }) =>
+        valibotAction.type === "max_size"
+          ? {
+              ...jsonSchema,
+              maxLength: (valibotAction as v.MaxSizeAction<File, number, undefined>).requirement,
+            }
+          : undefined,
     }),
 });

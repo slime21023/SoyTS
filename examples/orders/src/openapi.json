@@ -332,7 +332,8 @@
                 "properties": {
                   "file": {
                     "type": "string",
-                    "format": "binary"
+                    "format": "binary",
+                    "maxLength": 65536
                   }
                 },
                 "required": [

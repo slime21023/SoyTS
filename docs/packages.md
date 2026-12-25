@@ -125,7 +125,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 - **文件反映的是 `openapi.ts` 組裝的 app。** 依設定開關的路由要在這裡決定列不列入。
 - 文件會列出所有沒有 `hidden` 的路由，包含需要權限的。
 - schema 用 [Standard JSON Schema](https://github.com/standard-schema/standard-schema) 轉換，Zod 和 ArkType 已經內建。Valibot 要用 `convert` 接上 `@valibot/to-json-schema`，見 `examples/orders/src/openapi.ts`。
-- JSON Schema 沒有檔案型別。Zod 的 `z.file()` 已經內建，Valibot 的 `v.file()` 要在 `convert` 轉成 `{ type: "string", format: "binary" }`，網頁才會顯示選擇檔案的按鈕。`v.maxSize`、`v.mimeType` 也無法轉換，要列入 `ignoreActions`。
+- JSON Schema 沒有檔案型別。Zod 的 `z.file()` 已經內建，Valibot 的 `v.file()` 要在 `convert` 轉成 `{ type: "string", format: "binary" }`，網頁才會顯示選擇檔案的按鈕。`v.maxSize`、`v.mimeType` 也要用 `overrideAction` 轉換，上限和類型才會出現在文件裡。
 - 版本是 OpenAPI 3.1。結果是一般物件，要加 `servers` 就展開後自己補。登入方式見 [api.md](api.md#登入方式)。
 - 同名但內容不同的 schema 會加上編號，例如 `Order_2`。請求和回應的格式不完全相同時也會發生。
 

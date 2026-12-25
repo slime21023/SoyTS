@@ -103,8 +103,35 @@ test("超過上限回 413，沒有 Content-Length 也一樣", async () => {
   expect((await sendRaw(stream)).status).toBe(413);
 });
 
-test("一條路由只能宣告一個 body 或 form", () => {
+test("stream 檢查 Content-Type，交出還沒讀取的 body", async () => {
+  const route = post("/", { maxBodyBytes: 8 })
+    .stream("application/pdf", "Image/*")
+    .handle(async (c) => new Response(await new Response(c.stream).text()));
+  const status = async (content: string, type: string) =>
+    (await send(route, { body: new Blob([content], { type }) })).status;
+  expect(
+    await (await send(route, { body: new Blob(["%PDF"], { type: "application/pdf" }) })).text(),
+  ).toBe("%PDF");
+  expect(await status("x", "image/png")).toBe(200);
+  expect(await status("x", "imagex/png")).toBe(415);
+  expect(await status("x", "")).toBe(415);
+  expect(await status("123456789", "image/png")).toBe(413);
+
+  const any = post("/")
+    .stream("*/*")
+    .handle(async (c) => new Response(await new Response(c.stream).text()));
+  expect(await (await send(any)).text()).toBe("");
+});
+
+test("stream 的 Content-Type 寫錯時，宣告當下就報錯", () => {
+  for (const type of ["pdf", "image/png; q=1", "*/png", ""]) {
+    expect(() => post("/").stream(type)).toThrow(TypeError);
+  }
+});
+
+test("一條路由只能宣告一個 body、form 或 stream", () => {
   expect(() => post("/both").body(fields).form(fields)).toThrow("POST /both");
+  expect(() => post("/both").form(fields).stream("*/*")).toThrow(TypeError);
   expect(() => post("/twice").form(fields).form(fields)).toThrow(TypeError);
 });
 

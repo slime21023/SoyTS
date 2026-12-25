@@ -28,6 +28,31 @@ export function form<S extends StandardSchemaV1>(schema: S) {
   };
 }
 
+const mediaRange = /^(\*\/\*|[\w.+-]+\/(\*|[\w.+-]+))$/;
+
+/**
+ * 檢查 Content-Type，把還沒讀取的 body 加進 c.stream。內容不會留在記憶體裡。
+ * types 可以用 `image/*` 或 `*\/*`。
+ */
+export function stream(types: readonly string[]) {
+  if (types.length === 0) throw new TypeError("stream 至少要寫一種 Content-Type");
+  for (const type of types) {
+    if (!mediaRange.test(type)) throw new TypeError(`stream 的 Content-Type 不合法：${type}`);
+  }
+  const accepted = types.map((type) => type.toLowerCase());
+  return function stream(c: { request: Request }): { stream: ReadableStream<Uint8Array> } {
+    const given = mediaTypeOf(c.request);
+    const matches = (type: string) =>
+      type === "*/*" ||
+      type === given ||
+      (type.endsWith("/*") && given.startsWith(type.slice(0, -1)));
+    if (!accepted.some(matches)) {
+      throw new HttpError(415, { detail: `Content-Type 必須是 ${types.join("、")}` });
+    }
+    return { stream: c.request.body ?? new Blob([]).stream() };
+  };
+}
+
 /** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
 export function query<S extends StandardSchemaV1>(schema: S) {
   return async function query(c: { request: Request }): Promise<{ query: InferOutput<S> }> {

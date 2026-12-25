@@ -3,7 +3,7 @@ import type { Limits } from "./limits.ts";
 import type { AnyStep, Reserved, Wrap } from "./pipeline.ts";
 import type { Params } from "./router/pattern.ts";
 import type { InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
-import { body, form, pathParams, query } from "./validation.ts";
+import { body, form, pathParams, query, stream } from "./validation.ts";
 
 export interface RouteOptions extends Partial<Limits> {
   /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */
@@ -17,10 +17,11 @@ export interface RouteOptions extends Partial<Limits> {
   hidden?: boolean;
 }
 
-/** 路由用來驗證請求的 schema。 */
+/** 路由用來驗證請求的 schema。stream 是接受的 Content-Type。 */
 export interface RequestSchemas {
   readonly body?: StandardSchemaV1;
   readonly form?: StandardSchemaV1;
+  readonly stream?: readonly string[];
   readonly query?: StandardSchemaV1;
   readonly pathParams?: StandardSchemaV1;
 }
@@ -90,9 +91,16 @@ export interface RouteBuilder<C, Needs, P extends string> {
   body<S extends StandardSchemaV1>(schema: S): RouteBuilder<C & { body: InferOutput<S> }, Needs, P>;
   /**
    * 讀取並驗證 multipart/form-data，加進 c.form。欄位是字串或 File，重複出現的名稱會是陣列。
-   * 整個 body 會留在記憶體裡，大小上限由 maxBodyBytes 決定。不能和 body 一起使用。
+   * 整個 body 會留在記憶體裡，大小上限由 maxBodyBytes 決定。不能和 body、stream 一起使用。
    */
   form<S extends StandardSchemaV1>(schema: S): RouteBuilder<C & { form: InferOutput<S> }, Needs, P>;
+  /**
+   * 檢查 Content-Type，把還沒讀取的 body 加進 c.stream，用來接收大檔案。
+   * 可以寫多種，也可以用 `image/*`。不能和 body、form 一起使用。
+   */
+  stream(
+    ...types: readonly [string, ...string[]]
+  ): RouteBuilder<C & { stream: ReadableStream<Uint8Array> }, Needs, P>;
   /** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
   query<S extends StandardSchemaV1>(
     schema: S,
@@ -139,9 +147,9 @@ function builder(draft: Draft): RouteBuilder<object, never, string> {
       schemas: { ...draft.schemas, ...schemas },
     });
   const addBody = (step: AnyStep, schemas: RequestSchemas) => {
-    if (draft.schemas.body || draft.schemas.form) {
+    if (draft.schemas.body || draft.schemas.form || draft.schemas.stream) {
       throw new TypeError(
-        `${draft.method} ${draft.path} 的 body 只能讀一次，只能宣告一個 body 或 form`,
+        `${draft.method} ${draft.path} 的 body 只能讀一次，只能宣告一個 body、form 或 stream`,
       );
     }
     return add(step, schemas);
@@ -151,6 +159,7 @@ function builder(draft: Draft): RouteBuilder<object, never, string> {
     wrap: (step: AnyStep) => add(step),
     body: (schema: StandardSchemaV1) => addBody(body(schema), { body: schema }),
     form: (schema: StandardSchemaV1) => addBody(form(schema), { form: schema }),
+    stream: (...types: string[]) => addBody(stream(types), { stream: types }),
     query: (schema: StandardSchemaV1) => add(query(schema), { query: schema }),
     pathParams: (schema: StandardSchemaV1) => add(pathParams(schema), { pathParams: schema }),
     handle: (handler: Handler<never>) => ({ ...draft, handler }),
