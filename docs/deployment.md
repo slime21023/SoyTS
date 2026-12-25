@@ -23,7 +23,7 @@ docker build -f examples/basic/Dockerfile -t soyts-example .
 
 這些是 `service.ts` 回傳的欄位。
 
-不會自己結束的串流會讓關閉等到 `shutdownTimeoutMs` 的四分之三（預設 6 秒），然後被切斷。用戶端要能重新連線。
+用 `events` 回應的 SSE 在開始關閉時立刻結束，用戶端會重新連線到其他副本。其他不會自己結束的串流會讓關閉等到 `shutdownTimeoutMs` 的四分之三（預設 6 秒），然後被切斷。
 
 **`shutdownDelayMs + shutdownTimeoutMs` 要比平台強制終止的期限短。** `docker stop` 預設 10 秒，Kubernetes 的 `terminationGracePeriodSeconds` 預設 30 秒。
 

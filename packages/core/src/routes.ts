@@ -12,6 +12,7 @@ export interface RouteOptions extends Partial<Limits> {
   /**
    * 各狀態碼的回應。字串是說明；schema 是 JSON body 的格式，4xx 與 5xx 則是 HttpError 的 extensions。
    * 有 2xx schema 時 handler 要回傳 reply()，送出前依 schema 過濾。其他的只用來產生 OpenAPI 文件。
+   * SSE 寫 `{ 200: events({ … }) }`，handler 要回傳它的 respond()。
    */
   responses?: Responses;
   /** 不列入 OpenAPI 文件。 */

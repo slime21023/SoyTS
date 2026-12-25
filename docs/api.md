@@ -156,6 +156,35 @@ put("/files/:id", { maxBodyBytes: 2 ** 30, timeoutMs: 600_000 })
 - 其他的 Content-Type 回 415。`*/*` 接受任何內容。Content-Type 由用戶端決定，格式很重要時要檢查內容。
 - 檔案以外的資料放在路徑或 query string，用 `.pathParams`、`.query` 驗證，也會列入 OpenAPI 文件。
 
+## 即時推送（SSE）
+
+伺服器單向推送用 Server-Sent Events。先用 `events` 宣告有哪些事件，再用它回應：
+
+```ts
+const OrderEvents = events({ order: OrderView });
+
+get("/:id/events", { responses: { 200: OrderEvents } })
+  .use(loadOwnOrder)
+  .handle((c) =>
+    OrderEvents.respond(c, async function* () {
+      for await (const order of db.watchOrder(c.order.id, c.signal)) {
+        yield { event: "order", data: order };
+      }
+    }),
+  );
+```
+
+- 宣告了 `events` 的路由只能回傳它的 `respond()`，自己產生的 `Response` 編譯不會過。
+- 每筆資料依 schema 驗證，送出的是驗證後的結果，schema 沒有的欄位會不會移除由驗證工具決定。事件名稱或資料的型別不對時編譯失敗。
+- **等待資料的程式要使用 `c.signal`。** 用戶端離線或服務開始關閉時它會中止。沒有使用它的來源不會停止。
+- **正常結束後，瀏覽器的 `EventSource` 仍會重新連線。** 要結束就送一個代表完成的事件，讓前端呼叫 `close()`。
+- 有寫 `id` 時，重新連線的請求會帶 `Last-Event-ID`，用它接續。它由用戶端提供，不可信任。
+- 開始回應後才發生的錯誤不能再改變狀態碼，所以直接斷線。登入、404 這類檢查寫成 guard，在開始之前完成。
+- 外層的 `wrap` 在開始串流時就結束了，交易不會涵蓋來源裡的程式。
+- 每 15 秒沒有事件就送一行註解，避免代理切斷連線。用 `events(schemas, { heartbeatMs })` 調整。
+- `EventSource` 不能帶 `Authorization`。用 Bearer token 登入的前端改用 `fetch` 讀取串流。
+- 用戶端讀得慢，來源就跟著慢，資料不會堆在記憶體裡。
+
 ## CORS
 
 前端和 API 不在同一個來源（協定、主機、port 任一不同）時，把 `cors` 放在 `group` 的第一個步驟：
@@ -230,6 +259,7 @@ post("/", { responses: { 201: Order, 404: "找不到商品", 409: OutOfStock } }
 - 有驗證的路由自動列出 422，有 `.body`、`.form` 或 `.stream` 的列出 400、413、415。宣告同一個狀態碼的 schema 時，兩種格式並列。
 - 每條路由都有 `default`，代表其他錯誤，例如 guard 丟出的 403。要單獨列出就寫進 `responses`，共用的部分用物件展開。
 - 有 2xx schema 的路由會照著[過濾回應](#過濾回應)。其他宣告只用來產生文件，執行時不檢查。
+- SSE 寫 `200: events({ … })`，列為 `text/event-stream`。OpenAPI 3.1 不能描述單一事件，各事件的格式放在擴充欄位 `x-events`。
 - `hidden: true` 的路由不列入文件。
 - `*name` 路由和無法轉換的 schema 會讓產生失敗，不會默默略過。
 

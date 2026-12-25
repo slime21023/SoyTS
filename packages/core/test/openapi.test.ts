@@ -3,6 +3,7 @@ import {
   type Base,
   createApp,
   describeSecurity,
+  events,
   type Item,
   reply,
   routes,
@@ -281,4 +282,22 @@ test("convert 取代內建的轉換", () => {
     },
   });
   expect(directions).toEqual(["input"]);
+});
+
+test("SSE 列出 text/event-stream 與每種事件的格式", () => {
+  const stream = events({ joined: schema(object({ name: string })), left: schema(string) });
+  const { responses } = generate(
+    get("/a", { responses: { 200: stream } }).handle((c) =>
+      stream.respond(c, async function* () {}),
+    ),
+  ).paths["/a"].get;
+  expect(responses[200]).toEqual({
+    description: "事件串流：joined、left",
+    content: {
+      "text/event-stream": {
+        schema: string,
+        "x-events": { joined: object({ name: string }), left: string },
+      },
+    },
+  });
 });

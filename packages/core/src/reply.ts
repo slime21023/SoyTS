@@ -1,8 +1,9 @@
 import { ValidationError } from "./errors.ts";
+import { type EventSchemas, EventStream } from "./events.ts";
 import type { InferInput, StandardSchemaV1 } from "./standard-schema.ts";
 import { validate } from "./validation.ts";
 
-export type Responses = Readonly<Record<number, StandardSchemaV1 | string>>;
+export type Responses = Readonly<Record<number, StandardSchemaV1 | EventSchemas | string>>;
 
 /** handler 的結果，還沒過濾。送出前會依 responses 宣告的 schema 驗證，只留下宣告過的欄位。 */
 export class Reply<out S extends number, out T> {
@@ -40,6 +41,11 @@ type Described<R> = {
     : never;
 }[keyof R];
 
+/** 宣告成 events() 的狀態碼，handler 要回傳它的 respond()。 */
+type Streamed<R> = {
+  [K in keyof R]: R[K] extends EventSchemas ? EventStream<R[K]["schemas"]> : never;
+}[keyof R];
+
 /** 有只寫說明的 2xx、3xx 時，handler 可以自己產生 Response，例如檔案、204 與 304。 */
 type Plain<R> = {
   [K in keyof R]: Code<K> extends `2${string}` | `3${string}`
@@ -50,7 +56,9 @@ type Plain<R> = {
 }[keyof R];
 
 /** handler 可以回傳什麼，由 responses 決定。 */
-export type Result<R> = [Described<R>] extends [never] ? Response : Described<R> | Plain<R>;
+export type Result<R> = [Described<R> | Streamed<R>] extends [never]
+  ? Response
+  : Described<R> | Streamed<R> | Plain<R>;
 
 /**
  * 讓 handler 的結果經過 responses 過濾。在外層的 wrap 之前執行，不符合時交易才會 rollback。
@@ -62,22 +70,31 @@ export function filterReply(
   responses: Responses = {},
 ): (c: never) => Response | Promise<Response> {
   const schemas = new Map<number, StandardSchemaV1>();
+  let streamed: EventSchemas | undefined;
   for (const [key, declared] of Object.entries(responses)) {
     const status = Number(key);
+    if (typeof declared !== "string" && !("~standard" in declared)) {
+      if (status !== 200) throw new TypeError(`${label} 的事件串流只能宣告在 200，不是 ${key}`);
+      streamed = declared;
+      continue;
+    }
     if (typeof declared === "string" || status < 200 || status > 299) continue;
     if (status === 204 || status === 205) {
       throw new TypeError(`${label} 的 ${status} 沒有 body，只能寫說明`);
     }
     schemas.set(status, declared);
   }
-  if (schemas.size === 0) return handler as (c: never) => Response | Promise<Response>;
+  if (schemas.size === 0 && !streamed) return handler as (c: never) => Response | Promise<Response>;
 
   return async (c) => {
     const result = await handler(c);
     // 型別已經擋住下面兩種錯誤。這裡防止用 as 或 any 繞過，把沒過濾的資料送出去。
     if (result instanceof Response) {
+      if (result instanceof EventStream && result.schemas === streamed?.schemas) return result;
       if (typeof responses[result.status] === "string") return result;
-      throw new TypeError(`回應 ${result.status} 沒有經過過濾，要用 reply()`);
+      throw new TypeError(
+        `回應 ${result.status} 沒有經過過濾，要用 reply() 或 events 的 respond()`,
+      );
     }
     if (!(result instanceof Reply)) throw new TypeError("handler 要回傳 reply() 的結果");
     const { status, data, headers } = result;

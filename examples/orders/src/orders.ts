@@ -1,4 +1,4 @@
-import { HttpError, reply, routes, validate } from "@soyts/core";
+import { events, HttpError, reply, routes, validate } from "@soyts/core";
 import * as v from "valibot";
 import { loadOwnOrderFrom, type SignedIn, transactionOn } from "./auth.ts";
 import type { Database, Order, Tx, User } from "./db.ts";
@@ -21,6 +21,9 @@ export const OrderView = v.object({
   quantity: v.number(),
   status: v.picklist(["open", "cancelled"]),
 });
+
+/** 訂單的即時狀態。 */
+export const OrderEvents = events({ order: OrderView });
 
 /** 409 的額外欄位，也就是 HttpError 的 extensions。 */
 export const OrderConflict = v.pipe(
@@ -52,6 +55,17 @@ export function orderRoutes(db: Database) {
     show: get("/:id", { responses: ownOrder })
       .use(loadOwnOrder)
       .handle((c) => reply(200, c.order)),
+    events: get("/:id/events", { responses: { ...ownOrder, 200: OrderEvents } })
+      .use(loadOwnOrder)
+      .handle((c) =>
+        OrderEvents.respond(c, async function* () {
+          for await (const order of db.watchOrder(c.order.id, c.signal)) {
+            yield { event: "order", data: order };
+            // 取消後不會再改變。用戶端收到就關閉，否則會自動重新連線。
+            if (order.status === "cancelled") return;
+          }
+        }),
+      ),
     cancel: post("/:id/cancel", { responses: { ...ownOrder, 409: OrderConflict } })
       .use(loadOwnOrder)
       .wrap(transaction)

@@ -130,3 +130,18 @@ test("管理員區域的權限", async () => {
   // 前綴底下不存在的路徑也先驗證身分。
   expect((await call("GET", "/admin/nothing")).status).toBe(401);
 });
+
+test("訂閱自己的訂單，取消時收到通知並結束", async () => {
+  const { call, login } = await setup();
+  const [ann, bob] = [await login("ann"), await login("bob")];
+  await call("POST", "/orders", ann, order);
+  expect((await call("GET", "/orders/1/events", bob)).status).toBe(404);
+
+  const response = await call("GET", "/orders/1/events", ann);
+  expect(response.headers.get("content-type")).toBe("text/event-stream");
+  const text = response.text();
+  await Bun.sleep(5);
+  expect((await call("POST", "/orders/1/cancel", ann)).status).toBe(200);
+  const statuses = [...(await text).matchAll(/"status":"(\w+)"/g)].map((match) => match[1]);
+  expect(statuses).toEqual(["open", "cancelled"]);
+});

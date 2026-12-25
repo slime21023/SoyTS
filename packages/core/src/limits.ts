@@ -54,6 +54,8 @@ export function limitRequest(request: Request, { maxBodyBytes, timeoutMs }: Limi
   return {
     request: new Request(request.url, init),
     signal: combined.signal,
+    /** 中止 signal。已經中止就沒有作用。 */
+    abort: (reason: unknown) => combined.abort(reason),
     deadline: deadline.signal,
     clear: () => clearTimeout(timer),
   };

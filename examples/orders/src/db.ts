@@ -30,18 +30,44 @@ export interface Database {
   order(id: string): Promise<Order | undefined>;
   ordersOf(userId: string): Promise<Order[]>;
   allOrders(): Promise<Order[]>;
+  /** 目前的訂單，之後每次改變再給一次。signal 中止時結束。 */
+  watchOrder(id: string, signal: AbortSignal): AsyncIterable<Order>;
   begin(): Promise<Tx>;
 }
 
 export function memoryDatabase(users: readonly User[]): Database {
   const orders = new Map<string, Order>();
   let serial = 0;
+  const watchers = new Set<() => void>();
+  const changed = () => {
+    for (const wake of watchers) wake();
+  };
   return {
     userByName: async (name) => users.find((user) => user.name === name),
     userById: async (id) => users.find((user) => user.id === id),
     order: async (id) => orders.get(id),
     ordersOf: async (userId) => [...orders.values()].filter((order) => order.userId === userId),
     allOrders: async () => [...orders.values()],
+    async *watchOrder(id, signal) {
+      let sent: Order | undefined;
+      while (!signal.aborted) {
+        const order = orders.get(id);
+        if (order && order !== sent) {
+          sent = order;
+          yield order;
+          continue;
+        }
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            watchers.delete(wake);
+            signal.removeEventListener("abort", wake);
+            resolve();
+          };
+          watchers.add(wake);
+          signal.addEventListener("abort", wake);
+        });
+      }
+    },
     async begin() {
       // 寫入先放著，commit 才生效。
       const inserted: Order[] = [];
@@ -71,6 +97,7 @@ export function memoryDatabase(users: readonly User[]): Database {
           for (const id of cancelled) {
             orders.set(id, { ...(orders.get(id) as Order), status: "cancelled" });
           }
+          changed();
         },
         async rollback() {},
       };

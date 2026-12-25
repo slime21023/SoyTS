@@ -161,6 +161,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 - 有常駐程序的平台用 `runOn` 提供 `run`。
 - 還沒送完的回應不能因為閒置而斷線。`stop` 的 `signal` 中止時，切斷剩下的連線並結束。
 - 不自己限制 body 大小，那由 app 的 `maxBodyBytes` 控制。
+- 用 `setShutdownSignal` 提供開始關閉的通知，在 `stop` 被呼叫時中止，SSE 才會立刻結束。
 - 用 `setClientAddress` 提供直接連線的位址，不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
 - app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。
