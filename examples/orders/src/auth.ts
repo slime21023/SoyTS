@@ -45,6 +45,8 @@ export type SignedIn = Context<Base, [ReturnType<typeof requireUserWith>]>;
 
 export const Credentials = v.object({ name: v.string(), password: v.string() });
 
+export const Token = v.object({ token: v.string() });
+
 export function loginWith(db: Database, tokens: Tokens) {
   return async (c: { body: v.InferOutput<typeof Credentials> }) => {
     const user = await db.userByName(c.body.name);

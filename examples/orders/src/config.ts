@@ -14,5 +14,7 @@ export const ConfigSchema = v.object({
   TOKEN_SECRET: v.optional(v.pipe(v.string(), v.minLength(32))),
   /** OTLP/HTTP 收集器的位址，例如 http://localhost:4318。省略時不送 trace 和指標。 */
   OTEL_EXPORTER_OTLP_ENDPOINT: v.optional(v.pipe(v.string(), v.url())),
+  /** OpenAPI 文件的網址路徑。 */
+  DOCS_PATH: v.optional(v.string(), "/openapi.json"),
   DEMO_PASSWORD: v.optional(v.string(), "demo-password"),
 });

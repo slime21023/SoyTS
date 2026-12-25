@@ -84,6 +84,11 @@ test("重複取消回 409，同時取消只有一個成功", async () => {
     call("POST", "/orders/1/cancel", ann),
   ]);
   expect(both.map((response) => response.status).sort()).toEqual([200, 409]);
+  for (const response of [...both, await call("POST", "/orders/1/cancel", ann)]) {
+    if (response.status === 409) {
+      expect(await response.json()).toMatchObject({ currentStatus: "cancelled" });
+    }
+  }
   expect((await call("POST", "/orders/1/cancel", ann)).status).toBe(409);
 });
 

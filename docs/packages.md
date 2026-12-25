@@ -98,6 +98,34 @@ return { app, port, jobs: [observed(cleanup)] };
 - adapter 直接拒絕的請求（400、501）不會記錄。
 - 匯出的設定見 `examples/orders/src/telemetry.ts`。它在 `parts` 排第一個，最後才關閉，並用 `bestEffortStop` 限制等待收集器的時間。
 
+## OpenAPI 文件
+
+文件在開發與建置時產生成 JSON 檔，app 匯入後用一般的路由提供。執行期不產生，執行檔也不含產生器。
+
+```ts
+// openapi.ts：只在產生時執行
+import { openapi } from "@soyts/core/openapi";
+
+const app = createMyApp({ db: fakeDatabase, logger: console });
+export default openapi(app, { info: { title: "My API", version: "1.0.0" } });
+
+// service.ts
+import document from "./openapi.json" with { type: "json" };
+// createMyApp({ …, docs: { path: config.DOCS_PATH, document } })
+
+// app.ts：路徑由 app 決定，要保護就放進有 guard 的 group
+get(docs.path, { hidden: true }).handle(() => Response.json(docs.document));
+```
+
+- `soyts dev` 和 `soyts build` 加上 `--openapi src/openapi.ts`，會先更新 `src/openapi.json`。用 Node 或其他工具時執行 `soyts openapi src/openapi.ts`。
+- `openapi.ts` 不可匯入 `openapi.json`，也不要匯入 `service.ts`，否則第一次產生會失敗。
+- `openapi.json` 要提交，型別檢查才找得到它。CI 在建置之前執行 `soyts openapi src/openapi.ts --check`，過期就失敗。
+- **文件反映的是 `openapi.ts` 組裝的 app。** 依設定開關的路由要在這裡決定列不列入。
+- 文件會列出所有沒有 `hidden` 的路由，包含需要權限的。
+- schema 用 [Standard JSON Schema](https://github.com/standard-schema/standard-schema) 轉換，Zod 和 ArkType 已經內建。Valibot 要用 `convert` 接上 `@valibot/to-json-schema`，見 `examples/orders/src/openapi.ts`。
+- 版本是 OpenAPI 3.1。結果是一般物件，要加 `servers`、`security` 就展開後自己補。
+- 同名但內容不同的 schema 會加上編號，例如 `Order_2`。請求和回應的格式不完全相同時也會發生。
+
 ## 安全預設
 
 - 每個請求的 body 上限 1 MiB，超過回 413。步驟與 handler 要在 30 秒內回應，否則回 503。用 `createApp` 或個別路由的 `maxBodyBytes`、`timeoutMs` 調整。
@@ -156,8 +184,9 @@ return { app, port, jobs: [observed(cleanup)] };
 ## `soyts` 指令
 
 ```
-soyts build <entry> [--outfile <path>]
-soyts dev <entry>
+soyts build <entry> [--outfile <path>] [--openapi <entry>]
+soyts dev <entry> [--openapi <entry>]
+soyts openapi <entry> [--check]
 soyts --help | --version
 ```
 

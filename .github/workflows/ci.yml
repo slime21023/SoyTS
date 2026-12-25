@@ -33,6 +33,9 @@ jobs:
 
       - run: bun run ci
 
+      # 建置會更新產生的檔案。有差異代表忘了提交。
+      - run: git diff --exit-code -- '**/openapi.json'
+
   container:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

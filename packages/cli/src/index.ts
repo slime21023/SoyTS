@@ -1,10 +1,15 @@
 import { rm } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { dev } from "./dev.ts";
+import { generate } from "./openapi.ts";
 
 const usage = `用法：
-  soyts build <entry> [--outfile <path>]   編成 AOT 執行檔，預設輸出 dist/app
-  soyts dev <entry>                        型別檢查後執行，存檔就重啟
+  soyts build <entry> [--outfile <path>] [--openapi <entry>]
+      編成 AOT 執行檔，預設輸出 dist/app
+  soyts dev <entry> [--openapi <entry>]
+      型別檢查後執行，存檔就重啟
+  soyts openapi <entry> [--check]
+      執行 entry，把 default export 寫成同名的 .json。--check 只檢查檔案是否最新
   soyts --help
   soyts --version`;
 
@@ -17,10 +22,16 @@ export interface BuildCommand {
   name: "build";
   entry: string;
   outfile: string;
+  /** 編譯前先產生 OpenAPI 文件的 entry。 */
+  openapi?: string;
 }
 
 export type Command =
-  BuildCommand | { name: "dev"; entry: string } | { name: "help" } | { name: "version" };
+  | BuildCommand
+  | { name: "dev"; entry: string; openapi?: string }
+  | { name: "openapi"; entry: string; check: boolean }
+  | { name: "help" }
+  | { name: "version" };
 
 /** 解析命令列參數。指令格式不對時回傳 undefined。 */
 export function parseCommand(argv: string[]): Command | undefined {
@@ -37,8 +48,15 @@ export function parseCommand(argv: string[]): Command | undefined {
 
   const [name, entry, ...rest] = positionals;
   if (entry === undefined || rest.length > 0) return undefined;
-  if (name === "build") return { name, entry, outfile: values.outfile ?? "dist/app" };
-  if (name === "dev" && values.outfile === undefined) return { name, entry };
+  const { outfile, openapi, check } = values;
+  if (name === "openapi") {
+    if (outfile !== undefined || openapi !== undefined) return undefined;
+    return { name, entry, check: check ?? false };
+  }
+  if (check !== undefined) return undefined;
+  const documented = openapi === undefined ? {} : { openapi };
+  if (name === "build") return { name, entry, outfile: outfile ?? "dist/app", ...documented };
+  if (name === "dev" && outfile === undefined) return { name, entry, ...documented };
   return undefined;
 }
 
@@ -47,6 +65,8 @@ function readArgs(argv: string[]) {
     args: argv,
     options: {
       outfile: { type: "string" },
+      openapi: { type: "string" },
+      check: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -54,7 +74,11 @@ function readArgs(argv: string[]) {
   });
 }
 
-async function build({ entry, outfile }: BuildCommand): Promise<number> {
+async function build({ entry, outfile, openapi }: BuildCommand): Promise<number> {
+  if (openapi !== undefined) {
+    const code = await generate(openapi);
+    if (code !== 0) return code;
+  }
   const result = await Bun.build({
     entrypoints: [entry],
     compile: { outfile, aot: true },
@@ -82,7 +106,9 @@ export async function main(argv: string[]): Promise<number> {
     case "build":
       return await build(command);
     case "dev":
-      return await dev(command.entry);
+      return await dev(command.entry, command.openapi);
+    case "openapi":
+      return await generate(command.entry, { check: command.check });
     case "help":
       console.log(usage);
       return 0;

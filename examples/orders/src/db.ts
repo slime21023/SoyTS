@@ -59,8 +59,13 @@ export function memoryDatabase(users: readonly User[]): Database {
         },
         async commit() {
           // 先全部檢查再寫入，不會只寫一半。
-          if (cancelled.some((id) => orders.get(id)?.status !== "open")) {
-            throw new HttpError(409, { detail: "訂單狀態已經改變" });
+          for (const id of cancelled) {
+            const currentStatus = orders.get(id)?.status;
+            if (currentStatus === "open") continue;
+            throw new HttpError(409, {
+              detail: "訂單狀態已經改變",
+              extensions: { currentStatus },
+            });
           }
           for (const order of inserted) orders.set(order.id, order);
           for (const id of cancelled) {

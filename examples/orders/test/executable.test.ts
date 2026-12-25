@@ -30,6 +30,8 @@ test.each(commands)("%s：登入、下單、查詢", async (_name, command) => {
       token: string;
     };
     expect((await post("/orders", { item: "tea", quantity: 1 }, token)).status).toBe(201);
+    const documented = await fetch(new URL("/openapi.json", url));
+    expect(await documented.json()).toMatchObject({ paths: { "/orders/{id}": {} } });
     const list = await fetch(new URL("/orders", url), {
       headers: { authorization: `Bearer ${token}` },
     });

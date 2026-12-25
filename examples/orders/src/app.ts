@@ -1,31 +1,42 @@
 import { createApp, type Logger, requestLog, routes } from "@soyts/core";
 import { telemetry } from "@soyts/otel";
-import { Credentials, loginWith, requireAdmin, requireUserWith } from "./auth.ts";
+import * as v from "valibot";
+import { Credentials, loginWith, requireAdmin, requireUserWith, Token } from "./auth.ts";
 import type { Database } from "./db.ts";
-import { orderRoutes } from "./orders.ts";
+import { OrderView, orderRoutes } from "./orders.ts";
 import type { Tokens } from "./token.ts";
 
 export interface Deps {
   db: Database;
   tokens: Tokens;
   logger: Logger;
+  /** 省略時不提供 OpenAPI 文件。 */
+  docs?: { path: string; document: object };
 }
 
 const { get, post, group } = routes();
 
-export function createOrdersApp({ db, tokens, logger }: Deps) {
+export function createOrdersApp({ db, tokens, logger, docs }: Deps) {
   // guard 建立一次再共用：稽核比對的是函式本身。
   const requireUser = requireUserWith(db, tokens);
 
   const admin = {
-    orders: get("/orders").handle(async () => Response.json(await db.allOrders())),
+    orders: get("/orders", { responses: { 200: v.array(OrderView) } }).handle(async () =>
+      Response.json(await db.allOrders()),
+    ),
   };
   const site = [
-    post("/login").body(Credentials).handle(loginWith(db, tokens)),
+    post("/login", { responses: { 200: Token, 401: "帳號或密碼錯誤" } })
+      .body(Credentials)
+      .handle(loginWith(db, tokens)),
     group("/orders", [requireUser], orderRoutes(db)),
     group("/admin", [requireUser, requireAdmin], admin),
     // 受保護前綴裡的公開路由要寫在 group 外面，並標明例外。
-    get("/admin/login", { bypasses: ["/admin"] }).handle(() => new Response("用 POST /login 登入")),
+    get("/admin/login", { bypasses: ["/admin"], hidden: true }).handle(
+      () => new Response("用 POST /login 登入"),
+    ),
+    // 文件會列出管理區的路由。不想公開時，把這條路由放進有 guard 的 group。
+    ...(docs ? [get(docs.path, { hidden: true }).handle(() => Response.json(docs.document))] : []),
   ];
   return createApp([group("/", [telemetry(), requestLog({ logger })], site)], { logger });
 }

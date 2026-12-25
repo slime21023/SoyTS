@@ -20,11 +20,24 @@ import { createMatcher } from "./router/matcher.ts";
 import { canonicalPath, pathOf } from "./router/path.ts";
 import { parsePattern } from "./router/pattern.ts";
 import { buildTries } from "./router/trie.ts";
-import type { Group, Item, Items, Route } from "./routes.ts";
+import type { Group, Item, Items, RequestSchemas, Route, RouteOptions } from "./routes.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
   fetch(request: Request): Response | Promise<Response>;
+}
+
+/** 組裝後的一條路由，path 包含外層的前綴。 */
+export interface RouteInfo {
+  readonly method: string;
+  readonly path: string;
+  readonly schemas: RequestSchemas;
+  readonly options: RouteOptions;
+}
+
+/** createApp 的結果。routes 用來產生文件，處理請求時用不到。 */
+export interface AssembledApp extends App {
+  readonly routes: readonly RouteInfo[];
 }
 
 export interface AppOptions extends Partial<Limits> {
@@ -60,22 +73,24 @@ export function createApp(
     maxBodyBytes = defaultLimits.maxBodyBytes,
     timeoutMs = defaultLimits.timeoutMs,
   }: AppOptions = {},
-): App {
+): AssembledApp {
   const defaults: Limits = { maxBodyBytes, timeoutMs };
   assertLimits(defaults);
 
   const routes: { method: string; path: string; endpoint: Endpoint }[] = [];
+  const infos: RouteInfo[] = [];
   const audited: AuditedRoute[] = [];
   const groups: (Zone & { steps: readonly AnyStep[] })[] = [];
 
   const addRoute = (route: Route<never>, prefix: string, inherited: readonly AnyStep[]) => {
-    const { method, handler } = route;
-    const { bypasses = [], ...limits } = route.options;
+    const { method, handler, schemas, options } = route;
+    const { bypasses = [], responses: _, hidden: __, ...limits } = options;
     const path = join(prefix, route.path) || "/";
     const steps = [...inherited, ...route.steps];
     checkMethod(method);
     assertLimits({ ...defaults, ...limits });
     routes.push({ method, path, endpoint: { steps, handler, route: path, limits } });
+    infos.push({ method, path, schemas, options });
     audited.push({
       label: `${method} ${path}`,
       pattern: parsePattern(path),
@@ -155,6 +170,7 @@ export function createApp(
   }
 
   return {
+    routes: infos,
     async fetch(original) {
       const path = canonicalPath(pathOf(original.url));
       // 比對要在建立 request 之前，才知道套用哪一組限制。

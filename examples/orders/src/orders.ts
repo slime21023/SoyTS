@@ -8,19 +8,45 @@ export const NewOrder = v.object({
   quantity: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)),
 });
 
+/** 回應裡的訂單。 */
+export const OrderView = v.object({
+  id: v.string(),
+  userId: v.string(),
+  item: v.string(),
+  quantity: v.number(),
+  status: v.picklist(["open", "cancelled"]),
+});
+
+/** 409 的額外欄位，也就是 HttpError 的 extensions。 */
+export const OrderConflict = v.pipe(
+  v.object({ currentStatus: OrderView.entries.status }),
+  v.description("訂單狀態不允許這個操作"),
+);
+
 const { get, post } = routes<SignedIn>();
+
+// 一般物件，用展開共用。
+const ownOrder = { 200: OrderView, 404: "找不到訂單，或訂單不屬於你" };
 
 export function orderRoutes(db: Database) {
   const loadOwnOrder = loadOwnOrderFrom(db);
   const transaction = transactionOn(db);
 
   return {
-    list: get("/").handle(async (c) => Response.json(await db.ordersOf(c.user.id))),
-    create: post("/").body(NewOrder).wrap(transaction).handle(createOrder),
-    show: get("/:id")
+    list: get("/", { responses: { 200: v.array(OrderView) } }).handle(async (c) =>
+      Response.json(await db.ordersOf(c.user.id)),
+    ),
+    create: post("/", { responses: { 201: OrderView } })
+      .body(NewOrder)
+      .wrap(transaction)
+      .handle(createOrder),
+    show: get("/:id", { responses: ownOrder })
       .use(loadOwnOrder)
       .handle((c) => Response.json(c.order)),
-    cancel: post("/:id/cancel").use(loadOwnOrder).wrap(transaction).handle(cancelOrder),
+    cancel: post("/:id/cancel", { responses: { ...ownOrder, 409: OrderConflict } })
+      .use(loadOwnOrder)
+      .wrap(transaction)
+      .handle(cancelOrder),
   };
 }
 
@@ -30,6 +56,9 @@ export function createOrder(c: { user: User; tx: Tx; body: v.InferOutput<typeof 
 }
 
 function cancelOrder(c: { order: Order; tx: Tx }) {
-  if (c.order.status !== "open") throw new HttpError(409, { detail: "訂單已經取消" });
+  if (c.order.status !== "open") {
+    const extensions = { currentStatus: c.order.status };
+    throw new HttpError(409, { detail: "訂單已經取消", extensions });
+  }
   return Response.json(c.tx.cancel(c.order.id));
 }

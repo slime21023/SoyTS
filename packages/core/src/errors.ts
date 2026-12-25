@@ -10,7 +10,7 @@ export interface HttpErrorOptions {
   cause?: unknown;
 }
 
-const titles: Record<number, string> = {
+export const titles: Readonly<Record<number, string>> = {
   400: "Bad Request",
   401: "Unauthorized",
   403: "Forbidden",
