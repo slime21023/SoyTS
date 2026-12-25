@@ -21,6 +21,8 @@ import { runOn } from "@soyts/core/host";
 import { fuzzCases } from "./fuzz.ts";
 import { socketCases } from "./socket.ts";
 
+export { dial, handshake } from "./socket.ts";
+
 export type CreateServer = (app: App, options: ServeOptions) => Server;
 
 export interface Case {

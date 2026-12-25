@@ -12,11 +12,13 @@
   "dependencies": {
     "@soyts/adapter-bun": "workspace:*",
     "@soyts/adapter-node": "workspace:*",
+    "@soyts/adapter-workers": "workspace:*",
     "@soyts/core": "workspace:*",
     "valibot": "^1.6.0"
   },
   "devDependencies": {
     "@soyts/cli": "workspace:*",
+    "@soyts/conformance": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:",
     "wrangler": "^4.177.0"

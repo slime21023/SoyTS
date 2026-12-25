@@ -7,11 +7,13 @@
 | `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `croner`）         |
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`（外部只相依 `ws`）  |
+| `@soyts/adapter-workers` | 在 Cloudflare Workers 上提供 `fetch` | Web API、Workers | `core`                 |
 | `@soyts/otel`         | 用 OpenTelemetry 記錄 trace 與指標        | 只有 Web API     | `core`（外部只相依 `@opentelemetry/api`） |
 | `@soyts/swagger-ui`   | 顯示 OpenAPI 文件的網頁                   | 只有 Web API     | 無（Swagger UI 內嵌在套件裡）             |
 | `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
 | `@soyts/cli`          | 開發與建置指令（`soyts`）          | Bun              | 無                         |
 | `examples/basic`      | 組裝範例，兼作執行檔的整合測試            |                  | 全部                       |
+| `examples/chat`       | 聊天室：Workers 與 Durable Object 的 WebSocket |             | `core`、`adapter-workers`  |
 | `examples/orders`     | 訂單服務：登入、權限、交易，檢驗 API      |                  | 全部                       |
 
 ## 規則
@@ -20,7 +22,7 @@
 - adapter 之間不互相相依。共用的程式碼若只用 Web API，放進 `core`。
 - CLI 是開發工具，不進入 app 的執行檔，所以不與 `core`、adapter 綁在一起。
 - 設定、log、排程等功能先放在 `core`，需要分開匯入時用 subpath export，不另開套件。
-- Workers 等 WinterTC 環境可以直接使用 `App.fetch`，有平台專屬需求時才新增 adapter。寫法見 [deployment.md](deployment.md#cloudflare-workers)。
+- 其他 WinterTC 環境可以直接使用 `App.fetch`，有平台專屬需求時才新增 adapter。Workers 的 adapter 只有 `createFetch(app)`，負責 WebSocket 和用戶端位址，見 [deployment.md](deployment.md#cloudflare-workers)。
 
 ## `core` 收什麼
 
@@ -155,14 +157,14 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 
 ## adapter 要做到的事
 
-新的 adapter 要通過 `@soyts/conformance` 的全部案例。
+新的 adapter 要通過 `@soyts/conformance` 的全部案例。Workers 不能在測試的程序裡啟動，所以另外寫測試，用 `@soyts/conformance/worker` 的 `startWorker` 執行。
 
 - `createServer` 支援 `hostname`、`logger`。
 - 有常駐程序的平台用 `runOn` 提供 `run`。
 - 還沒送完的回應不能因為閒置而斷線。`stop` 的 `signal` 中止時，切斷剩下的連線並結束。
 - 不自己限制 body 大小，那由 app 的 `maxBodyBytes` 控制。
 - 用 `setShutdownSignal` 提供開始關閉的通知，在 `stop` 被呼叫時中止，SSE 才會立刻結束。
-- 帶有 `Upgrade: websocket` 的請求用 `setUpgrade` 提供升級的方法，連線實作 `Transport`。單則訊息至少接受 `maxSocketBytes`，並自己偵測已經斷線的用戶端。
+- 帶有 `Upgrade: websocket` 的請求用 `setUpgrade` 提供升級的方法，連線實作 `Transport`。單則訊息至少接受 `maxSocketBytes`，並自己偵測已經斷線的用戶端。平台在斷線後會停止程式時，等 `Receiver.finished`。
 - 用 `setClientAddress` 提供直接連線的位址，不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
 - app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。
