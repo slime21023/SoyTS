@@ -72,6 +72,30 @@ test("路徑含外層前綴，請求用 input 格式，回應用 output 格式",
   expect(jsonOf(responses[201])).toEqual(object({ made: string }));
 });
 
+test("header 與 cookie 列為參數，並自動列出 422", () => {
+  const tenant = { type: "string", minLength: 1 };
+  const { parameters, responses } = generate(
+    get("/")
+      .headers(
+        schema({ ...object({ "x-tenant": tenant, "x-trace": string }), required: ["x-tenant"] }),
+      )
+      .cookies(schema(object({ theme: string })))
+      .handle(handler),
+  ).paths["/"].get;
+  expect(parameters).toEqual([
+    { name: "x-tenant", in: "header", required: true, schema: tenant },
+    { name: "x-trace", in: "header", required: false, schema: string },
+    { name: "theme", in: "cookie", required: true, schema: string },
+  ]);
+  expect(Object.keys(responses)).toEqual(["422", "default"]);
+  for (const route of [
+    get("/").headers(schema(object({}))),
+    get("/").cookies(schema(object({}))),
+  ]) {
+    expect(generate(route.handle(handler)).paths["/"].get.responses).toHaveProperty("422");
+  }
+});
+
 test("框架的錯誤自動列出，沒有驗證的路由只有 default", () => {
   const document = generate(
     get("/plain").handle(handler),
@@ -265,6 +289,25 @@ test.each<[string, Item<Base>[], RegExp]>([
   ],
   ["沒有內建轉換", [post("/").body(plain).handle(handler)], /plain.*convert/],
   ["query 不是物件", [get("/").query(schema(string)).handle(handler)], /query/],
+  ["cookies 不是物件", [get("/").cookies(schema(string)).handle(handler)], /cookies/],
+  [
+    "header 的名稱有大寫",
+    [
+      get("/")
+        .headers(schema(object({ "X-Tenant": string })))
+        .handle(handler),
+    ],
+    /小寫.*X-Tenant/,
+  ],
+  [
+    "OpenAPI 會忽略的 header",
+    [
+      get("/")
+        .headers(schema(object({ authorization: string })))
+        .handle(handler),
+    ],
+    /authorization.*describeSecurity/,
+  ],
   ["錯誤不是物件", [get("/", { responses: { 404: schema(string) } }).handle(handler)], /物件/],
   [
     "204 有 body",

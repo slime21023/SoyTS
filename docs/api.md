@@ -36,7 +36,7 @@ export const createOrdersApp = (db: Database) =>
 |---|---|
 | `routes<C>()` | 取得宣告用的函式：`get`、`post`、`put`、`patch`、`delete`、`on(method)`、`socket`、`group` |
 | `get(path, options?)` 等 | 開始宣告一條路由。選項：`bypasses`、`maxBodyBytes`、`timeoutMs`、`responses`、`hidden` |
-| `.body`、`.form`、`.query`、`.pathParams` | 用 schema 驗證，結果放進 `c` 的同名欄位 |
+| `.body`、`.form`、`.query`、`.pathParams`、`.headers`、`.cookies` | 用 schema 驗證，結果放進 `c` 的同名欄位 |
 | `.stream(...types)` | 檢查 Content-Type，把還沒讀取的 body 放進 `c.stream` |
 | `.use(guard)` | guard 是函式：回傳學到的資料，或丟出錯誤拒絕 |
 | `.wrap(step)` | 包住後面的步驟和 handler |
@@ -193,6 +193,27 @@ put("/files/:id", { maxBodyBytes: 2 ** 30, timeoutMs: 600_000 })
 - 其他的 Content-Type 回 415。`*/*` 接受任何內容。Content-Type 由用戶端決定，格式很重要時要檢查內容。
 - 檔案以外的資料放在路徑或 query string，用 `.pathParams`、`.query` 驗證，也會列入 OpenAPI 文件。
 
+## header 與 cookie
+
+`.headers(schema)` 和 `.cookies(schema)` 驗證後放進 `c.headers`、`c.cookies`，不符合回 422，也會列入 OpenAPI 文件：
+
+```ts
+const Tenant = v.object({ "x-tenant-id": v.pipe(v.string(), v.uuid()) });
+const Preferences = v.object({ theme: v.optional(v.picklist(["light", "dark"]), "light") });
+
+get("/dashboard")
+  .headers(Tenant)
+  .cookies(Preferences)
+  .handle((c) => show(c.headers["x-tenant-id"], c.cookies.theme));
+```
+
+- **header 的名稱要用小寫**，寫成大寫時編譯失敗。重複出現的 header 會以逗號合併成一個字串。
+- 值都是字串，數字要在 schema 裡轉換。
+- **schema 用一般的 `object`，不要用 `strictObject`。** 瀏覽器和代理會加上許多其他的 header，cookie 也可能來自同網域的其他服務。
+- cookie 的值會做 URL 解碼，解不開的維持原樣。重複出現的名稱取第一個。
+- **驗證格式不等於登入。** 登入用的 `Authorization` 和 session cookie 由 guard 檢查，並用 [`describeSecurity`](#登入方式) 標明。
+- `socket` 也可以使用，在建立連線之前驗證。瀏覽器的 WebSocket 不能自訂 header，只能帶 cookie。
+
 ## 即時推送（SSE）
 
 伺服器單向推送用 Server-Sent Events。先用 `events` 宣告有哪些事件，再用它回應：
@@ -215,7 +236,7 @@ get("/:id/events", { responses: { 200: OrderEvents } })
 - 每筆資料依 schema 驗證，送出的是驗證後的結果，schema 沒有的欄位會不會移除由驗證工具決定。事件名稱或資料的型別不對時編譯失敗。
 - **等待資料的程式要使用 `c.signal`。** 用戶端離線或服務開始關閉時它會中止。沒有使用它的來源不會停止。
 - **正常結束後，瀏覽器的 `EventSource` 仍會重新連線。** 要結束就送一個代表完成的事件，讓前端呼叫 `close()`。
-- 有寫 `id` 時，重新連線的請求會帶 `Last-Event-ID`，用它接續。它由用戶端提供，不可信任。
+- 有寫 `id` 時，重新連線的請求會帶 `Last-Event-ID`，用 `.headers` 讀取並接續。它由用戶端提供，不可信任。
 - 開始回應後才發生的錯誤不能再改變狀態碼，所以直接斷線。登入、404 這類檢查寫成 guard，在開始之前完成。
 - 這類錯誤由 `createApp` 的 `logger` 記一筆「回應傳送失敗」，帶有請求 ID 和路徑。用戶端離線造成的不記。
 - **自己用 `new Response(stream)` 回傳的串流，在 Bun 上出錯只會印到 stderr，在 Workers 只出現在平台的紀錄。** 需要寫進 `logger` 時，在來源裡用 `try` / `catch` 記錄後再丟出。Node 會寫進 adapter 的 `logger`。
@@ -327,7 +348,7 @@ reply(201, order, { headers: { location: `/orders/${order.id}` } });
 
 ## OpenAPI 文件
 
-請求格式取自 `.body`、`.form`、`.stream`、`.query`、`.pathParams`。回應用 `responses` 依狀態碼宣告：
+請求格式取自 `.body`、`.form`、`.stream`、`.query`、`.pathParams`、`.headers`、`.cookies`。回應用 `responses` 依狀態碼宣告：
 
 ```ts
 const OutOfStock = v.pipe(v.object({ left: v.number() }), v.description("庫存不足"));
@@ -352,6 +373,7 @@ post("/", { responses: { 201: Order, 404: "找不到商品", 409: OutOfStock } }
 - SSE 寫 `200: events({ … })`，列為 `text/event-stream`。OpenAPI 3.1 不能描述單一事件，各事件的格式放在擴充欄位 `x-events`。
 - `.form` 列出兩種格式。schema 有檔案欄位（`format: "binary"`）時只列 `multipart/form-data`。
 - `hidden: true` 的路由不列入文件。
+- `.headers` 不能包含 `authorization`、`accept`、`content-type` 和 `cookie`，否則產生失敗。它們分別用 `describeSecurity`、`responses`、`.body` 這類步驟和 `.cookies` 描述。
 - `*name` 路由和無法轉換的 schema 會讓產生失敗，不會默默略過。
 
 ### 登入方式

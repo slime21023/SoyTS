@@ -270,6 +270,26 @@ export const cases: readonly Case[] = [
     },
   },
   {
+    name: "headers 合併重複的值，cookies 讀得到分成多行的 cookie",
+    run: (createServer) => {
+      const app = createApp([
+        get("/")
+          .headers(anything)
+          .cookies(anything)
+          .handle((c) => {
+            const headers = c.headers as Record<string, string>;
+            return Response.json([headers["x-tag"], c.cookies]);
+          }),
+      ]);
+      return serving(createServer, app, async (server) => {
+        const lines = ["X-Tag: a", "X-Tag: b", "Cookie: a=1", "Cookie: b=2; c=%26"];
+        const text = `GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n${lines.join("\r\n")}\r\n\r\n`;
+        const response = await raw(server, text);
+        assert.ok(response.includes('["a, b",{"a":"1","b":"2","c":"&"}]'), response);
+      });
+    },
+  },
+  {
     name: "form 分得出超過上限、格式錯誤與用戶端斷線",
     run: async (createServer) => {
       const logged: unknown[] = [];

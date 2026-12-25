@@ -69,6 +69,20 @@ export function pathParams<S extends StandardSchemaV1>(schema: S) {
   };
 }
 
+/** 驗證請求的 header，加進 c.headers。名稱一律是小寫，重複出現的值會以逗號合併。 */
+export function headers<S extends StandardSchemaV1>(schema: S) {
+  return async function headers(c: { request: Request }): Promise<{ headers: InferOutput<S> }> {
+    return { headers: await validate(schema, Object.fromEntries(c.request.headers)) };
+  };
+}
+
+/** 驗證 cookie，加進 c.cookies。重複出現的名稱取第一個。 */
+export function cookies<S extends StandardSchemaV1>(schema: S) {
+  return async function cookies(c: { request: Request }): Promise<{ cookies: InferOutput<S> }> {
+    return { cookies: await validate(schema, parseCookies(c.request.headers.get("cookie") ?? "")) };
+  };
+}
+
 function describe({ message, path = [] }: SchemaIssue): ValidationIssue {
   return {
     message,
@@ -90,6 +104,30 @@ function toFields<T>(entries: Iterable<[string, T]>): Record<string, T | T[]> {
   return Object.fromEntries(
     [...fields].map(([name, values]) => [name, values.length === 1 ? (values[0] as T) : values]),
   );
+}
+
+/** 瀏覽器把路徑最明確的 cookie 放在前面，所以名稱重複時取第一個。 */
+function parseCookies(header: string): Record<string, string> {
+  const found = new Map<string, string>();
+  for (const pair of header.split(";")) {
+    const separator = pair.indexOf("=");
+    if (separator === -1) continue;
+    const name = pair.slice(0, separator).trim();
+    if (name === "" || found.has(name)) continue;
+    const value = pair.slice(separator + 1).trim();
+    const quoted = value.length >= 2 && value.startsWith('"') && value.endsWith('"');
+    found.set(name, decodeCookie(quoted ? value.slice(1, -1) : value));
+  }
+  return Object.fromEntries(found);
+}
+
+/** 規格沒有規定 cookie 的編碼。不是 URL 編碼的值就維持原樣。 */
+function decodeCookie(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 function mediaTypeOf(request: Request): string {
