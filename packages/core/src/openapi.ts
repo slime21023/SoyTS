@@ -210,7 +210,6 @@ function operation(
       throw new Error(`回應的狀態碼要在 200 到 599 之間：${key}`);
     }
     if (typeof declared !== "string" && !("~standard" in declared)) {
-      if (status !== 200) throw new Error(`事件串流的狀態碼只能是 200：${key}`);
       const entries = Object.entries(declared.schemas);
       responses[key] = {
         description: `事件串流：${entries.map(([name]) => name).join("、")}`,

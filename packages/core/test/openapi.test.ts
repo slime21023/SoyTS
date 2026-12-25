@@ -5,6 +5,7 @@ import {
   describeSecurity,
   events,
   type Item,
+  reply,
   routes,
   type SecuritySchemes,
   type StandardSchemaV1,
@@ -53,7 +54,7 @@ test("路徑含外層前綴，請求用 input 格式，回應用 output 格式",
           .pathParams(schema(object({ id: { type: "integer" } })))
           .query(schema({ ...page, required: ["q"] }))
           .body(body)
-          .handle(handler),
+          .handle(() => reply(201, {})),
       ],
     ),
   );
@@ -162,10 +163,10 @@ test("$defs 搬到 components：相同的共用，同名不同內容的分開，
   const tree = schema(object({ children: { type: "array", items: { $ref: "#" } } }));
   const node = object({ next: { $ref: "#/$defs/Item" } });
   const document = generate(
-    get("/a", { responses: { 200: uses(object({ a: string })) } }).handle(handler),
-    get("/b", { responses: { 200: uses(object({ a: string })) } }).handle(handler),
-    get("/c", { responses: { 200: uses(node) } }).handle(handler),
-    get("/d", { responses: { 200: tree } }).handle(handler),
+    get("/a", { responses: { 200: uses(object({ a: string })) } }).handle(() => reply(200, {})),
+    get("/b", { responses: { 200: uses(object({ a: string })) } }).handle(() => reply(200, {})),
+    get("/c", { responses: { 200: uses(node) } }).handle(() => reply(200, {})),
+    get("/d", { responses: { 200: tree } }).handle(() => reply(200, {})),
   );
   const refOf = (path: string) =>
     (jsonOf(document.paths[path].get.responses[200]) as { properties: { item: unknown } })
@@ -248,7 +249,11 @@ test.each<[string, Item<Base>[], RegExp]>([
   ["沒有內建轉換", [post("/").body(plain).handle(handler)], /plain.*convert/],
   ["query 不是物件", [get("/").query(schema(string)).handle(handler)], /query/],
   ["錯誤不是物件", [get("/", { responses: { 404: schema(string) } }).handle(handler)], /物件/],
-  ["204 有 body", [get("/", { responses: { 204: schema(string) } }).handle(handler)], /204/],
+  [
+    "204 有 body",
+    [get("/", { responses: { 204: schema(string) } }).handle(() => reply(204, ""))],
+    /204/,
+  ],
   [
     "同名但內容不同的登入方式",
     [
@@ -281,9 +286,11 @@ test("convert 取代內建的轉換", () => {
 
 test("SSE 列出 text/event-stream 與每種事件的格式", () => {
   const stream = events({ joined: schema(object({ name: string })), left: schema(string) });
-  const { responses } = generate(get("/a", { responses: { 200: stream } }).handle(handler)).paths[
-    "/a"
-  ].get;
+  const { responses } = generate(
+    get("/a", { responses: { 200: stream } }).handle((c) =>
+      stream.respond(c, async function* () {}),
+    ),
+  ).paths["/a"].get;
   expect(responses[200]).toEqual({
     description: "事件串流：joined、left",
     content: {
@@ -293,7 +300,4 @@ test("SSE 列出 text/event-stream 與每種事件的格式", () => {
       },
     },
   });
-  expect(() => generate(get("/a", { responses: { 201: stream } }).handle(handler))).toThrow(
-    "只能是 200",
-  );
 });

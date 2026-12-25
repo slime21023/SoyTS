@@ -193,3 +193,32 @@ test("事件名稱與資料的型別要符合宣告", () => {
     yield { event: "joined", data: { name: 1 } };
   });
 });
+
+test("宣告了事件的路由只能回傳它的 respond()", async () => {
+  const silent = { info() {}, warn() {}, error() {} };
+  const Others = events({ left: Person });
+  const statusOf = async (route: unknown) =>
+    (await createApp([route as never], { logger: silent }).fetch(new Request("http://localhost/")))
+      .status;
+  const responses = { 200: People, 204: "已經結束" };
+  const declare = () => get("/", { responses });
+
+  expect(await statusOf(declare().handle((c) => People.respond(c, async function* () {})))).toBe(
+    200,
+  );
+  expect(await statusOf(declare().handle(() => new Response(null, { status: 204 })))).toBe(204);
+  expect(await statusOf(declare().handle(() => new Response("raw")))).toBe(500);
+  const wrong = declare().handle((c) => Others.respond(c, async function* () {}));
+  expect(await statusOf(wrong)).toBe(500);
+  // @ts-expect-error 另一組事件
+  get("/", { responses: { 200: People } }).handle((c) => Others.respond(c, async function* () {}));
+  // @ts-expect-error 沒有只寫說明的狀態碼時，不能自己產生 Response
+  get("/", { responses: { 200: People } }).handle(() => new Response("raw"));
+  expect(() =>
+    createApp([
+      get("/", { responses: { 201: People } }).handle((c) =>
+        People.respond(c, async function* () {}),
+      ),
+    ]),
+  ).toThrow("只能宣告在 200");
+});

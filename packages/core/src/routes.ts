@@ -1,7 +1,7 @@
 import type { Base, Checked, Context } from "./context.ts";
-import type { EventSchemas } from "./events.ts";
 import type { Limits } from "./limits.ts";
 import type { AnyStep, Reserved, Wrap } from "./pipeline.ts";
+import type { Responses, Result } from "./reply.ts";
 import type { Params } from "./router/pattern.ts";
 import type { InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
 import { body, form, pathParams, query, stream } from "./validation.ts";
@@ -10,11 +10,11 @@ export interface RouteOptions extends Partial<Limits> {
   /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */
   bypasses?: readonly string[];
   /**
-   * 各狀態碼的回應，只用來產生 OpenAPI 文件，執行時不檢查。
-   * 字串是說明；schema 是 JSON body 的格式，4xx 與 5xx 則是 HttpError 的 extensions。
-   * SSE 寫 `{ 200: events({ … }) }`。
+   * 各狀態碼的回應。字串是說明；schema 是 JSON body 的格式，4xx 與 5xx 則是 HttpError 的 extensions。
+   * 有 2xx schema 時 handler 要回傳 reply()，送出前依 schema 過濾。其他的只用來產生 OpenAPI 文件。
+   * SSE 寫 `{ 200: events({ … }) }`，handler 要回傳它的 respond()。
    */
-  responses?: Readonly<Record<number, StandardSchemaV1 | EventSchemas | string>>;
+  responses?: Responses;
   /** 不列入 OpenAPI 文件。 */
   hidden?: boolean;
 }
@@ -28,7 +28,7 @@ export interface RequestSchemas {
   readonly pathParams?: StandardSchemaV1;
 }
 
-export type Handler<C> = (c: C) => Response | Promise<Response>;
+export type Handler<C, R = unknown> = (c: C) => Result<R> | Promise<Result<R>>;
 
 /** 一條宣告好的路由，只是資料。Needs 是它需要外層提供的 c。 */
 export interface Route<in Needs, P extends string = string> {
@@ -36,7 +36,7 @@ export interface Route<in Needs, P extends string = string> {
   readonly method: string;
   readonly path: P;
   readonly steps: readonly AnyStep[];
-  readonly handler: Handler<never>;
+  readonly handler: (c: never) => unknown;
   readonly options: RouteOptions;
   readonly schemas: RequestSchemas;
   /** 只給型別檢查用，執行時不存在。 */
@@ -81,44 +81,48 @@ type Valid<A> = [Extract<Awaited<A>, Response | Error>] extends [never]
  * 還沒寫完的路由。步驟由左到右執行，每一步只能讀前面提供的資料。
  * 每次呼叫都回傳新的物件，所以寫到一半的宣告可以共用。
  */
-export interface RouteBuilder<C, Needs, P extends string> {
+export interface RouteBuilder<C, Needs, P extends string, R = unknown> {
   /** 決定請求能不能繼續，或提供資料給後面。 */
-  use<A>(guard: ((c: C) => A) & Valid<A>): RouteBuilder<C & Learned<A>, Needs, P>;
+  use<A>(guard: ((c: C) => A) & Valid<A>): RouteBuilder<C & Learned<A>, Needs, P, R>;
   /** 包住後面的步驟和 handler。 */
   // biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有交出資料的 wrap 可以通過
   wrap<Add extends object | void>(
     step: Wrap<C, Add>,
-  ): RouteBuilder<C & (Add extends object ? Add : unknown), Needs, P>;
+  ): RouteBuilder<C & (Add extends object ? Add : unknown), Needs, P, R>;
   /** 讀取並驗證 JSON body，加進 c.body。大小上限由 maxBodyBytes 決定。 */
-  body<S extends StandardSchemaV1>(schema: S): RouteBuilder<C & { body: InferOutput<S> }, Needs, P>;
+  body<S extends StandardSchemaV1>(
+    schema: S,
+  ): RouteBuilder<C & { body: InferOutput<S> }, Needs, P, R>;
   /**
    * 讀取並驗證 multipart/form-data，加進 c.form。欄位是字串或 File，重複出現的名稱會是陣列。
    * 整個 body 會留在記憶體裡，大小上限由 maxBodyBytes 決定。不能和 body、stream 一起使用。
    */
-  form<S extends StandardSchemaV1>(schema: S): RouteBuilder<C & { form: InferOutput<S> }, Needs, P>;
+  form<S extends StandardSchemaV1>(
+    schema: S,
+  ): RouteBuilder<C & { form: InferOutput<S> }, Needs, P, R>;
   /**
    * 檢查 Content-Type，把還沒讀取的 body 加進 c.stream，用來接收大檔案。
    * 可以寫多種，也可以用 `image/*`。不能和 body、form 一起使用。
    */
   stream(
     ...types: readonly [string, ...string[]]
-  ): RouteBuilder<C & { stream: ReadableStream<Uint8Array> }, Needs, P>;
+  ): RouteBuilder<C & { stream: ReadableStream<Uint8Array> }, Needs, P, R>;
   /** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
   query<S extends StandardSchemaV1>(
     schema: S,
-  ): RouteBuilder<C & { query: InferOutput<S> }, Needs, P>;
+  ): RouteBuilder<C & { query: InferOutput<S> }, Needs, P, R>;
   /** 驗證路徑參數，加進 c.pathParams。c.params 仍是原本的字串。 */
   pathParams<S extends StandardSchemaV1>(
     schema: S,
-  ): RouteBuilder<C & { pathParams: InferOutput<S> }, Needs, P>;
+  ): RouteBuilder<C & { pathParams: InferOutput<S> }, Needs, P, R>;
   /** 寫上 handler，完成宣告。 */
-  handle(handler: Handler<C>): Route<Needs, P>;
+  handle(handler: Handler<C, R>): Route<Needs, P>;
 }
 
-type Verb<C> = <const P extends string>(
+type Verb<C> = <const P extends string, const R extends Responses = Record<never, never>>(
   path: P,
-  options?: RouteOptions,
-) => RouteBuilder<C & { params: Params<P> }, C, P>;
+  options?: RouteOptions & { responses?: R },
+) => RouteBuilder<C & { params: Params<P> }, C, P, R>;
 
 export interface Routes<C> {
   get: Verb<C>;

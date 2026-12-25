@@ -40,6 +40,7 @@ export const createOrdersApp = (db: Database) =>
 | `.stream(...types)` | 檢查 Content-Type，把還沒讀取的 body 放進 `c.stream` |
 | `.use(guard)` | guard 是函式：回傳學到的資料，或丟出錯誤拒絕 |
 | `.wrap(step)` | 包住後面的步驟和 handler |
+| `reply(status, data, { headers }?)` | handler 的回傳值，送出前依 `responses` [過濾](#過濾回應) |
 | `.handle(handler)` | 寫上 handler，完成宣告。忘了寫會編譯失敗 |
 | `group(prefix, steps, items)` | 宣告「這個前綴底下都要經過這些步驟」 |
 | `createApp(items, options?)` | 組裝成 app，回傳 `{ fetch, routes }`。選項：`logger`、`maxBodyBytes`、`timeoutMs` |
@@ -173,6 +174,7 @@ get("/:id/events", { responses: { 200: OrderEvents } })
   );
 ```
 
+- 宣告了 `events` 的路由只能回傳它的 `respond()`，自己產生的 `Response` 編譯不會過。
 - 每筆資料依 schema 驗證，送出的是驗證後的結果，schema 沒有的欄位會不會移除由驗證工具決定。事件名稱或資料的型別不對時編譯失敗。
 - **等待資料的程式要使用 `c.signal`。** 用戶端離線或服務開始關閉時它會中止。沒有使用它的來源不會停止。
 - **正常結束後，瀏覽器的 `EventSource` 仍會重新連線。** 要結束就送一個代表完成的事件，讓前端呼叫 `close()`。
@@ -207,6 +209,32 @@ group("/", [cors({ origins: ["https://app.example.com"] }), telemetry(), request
 - handler 自己設定了 `Access-Control-Allow-Origin` 就保留。
 - **CORS 不能防止 CSRF。** 不在名單的網站只是讀不到回應，請求仍可能執行。用 cookie 登入時要另外防範。
 
+## 過濾回應
+
+`responses` 宣告了 2xx schema 的路由，handler 用 `reply(狀態碼, 資料)` 交出資料。框架依 schema 驗證，只送出宣告過的欄位：
+
+```ts
+const UserView = v.object({ id: v.string(), name: v.string() });
+
+get("/me", { responses: { 200: UserView } })
+  .handle((c) => reply(200, c.user)); // c.user.passwordHash 不會送出
+
+reply(201, order, { headers: { location: `/orders/${order.id}` } });
+```
+
+| 情況 | 結果 |
+|---|---|
+| 資料多了欄位 | 移除後送出 |
+| 資料少了欄位、型別不符，或用了沒宣告的狀態碼 | 編譯失敗。執行時才發現就回 500，log 只記欄位名稱 |
+| 宣告了 2xx schema，卻回傳 `Response` | 同上 |
+| 狀態碼只寫了說明，例如檔案、204、304 | 照常回傳 `Response` |
+
+- **會不會移除欄位由驗證工具決定。** Valibot 與 Zod 的 `object` 會移除，`looseObject` 不會。ArkType 預設保留，要在 schema 加上 `"+": "delete"`。用 `send()` 測試實際送出的內容。
+- **沒有宣告 2xx schema 的路由、`HttpError` 的 `extensions`、`wrap` 自己產生的 `Response` 都不過濾。**
+- 過濾在外層的 `wrap` 之前執行，資料不符合時交易會 rollback。
+- schema 的轉換會生效，handler 交出轉換前的資料。
+- 直接呼叫 handler 得到的是還沒過濾的 `{ status, data, headers }`。
+
 ## OpenAPI 文件
 
 請求格式取自 `.body`、`.form`、`.stream`、`.query`、`.pathParams`。回應用 `responses` 依狀態碼宣告：
@@ -217,8 +245,8 @@ const OutOfStock = v.pipe(v.object({ left: v.number() }), v.description("庫存�
 post("/", { responses: { 201: Order, 404: "找不到商品", 409: OutOfStock } })
   .body(NewOrder)
   .handle((c) => {
-    // …
-    throw new HttpError(409, { extensions: { left: 0 } });
+    if (soldOut) throw new HttpError(409, { extensions: { left: 0 } });
+    return reply(201, order);
   });
 ```
 
@@ -230,7 +258,7 @@ post("/", { responses: { 201: Order, 404: "找不到商品", 409: OutOfStock } }
 - schema 自己的 description 會成為回應的說明。同一個狀態碼有多種格式時用 union。3xx 只能寫字串。
 - 有驗證的路由自動列出 422，有 `.body`、`.form` 或 `.stream` 的列出 400、413、415。宣告同一個狀態碼的 schema 時，兩種格式並列。
 - 每條路由都有 `default`，代表其他錯誤，例如 guard 丟出的 403。要單獨列出就寫進 `responses`，共用的部分用物件展開。
-- **`responses` 只用來產生文件，執行時不檢查 handler 是否照著回傳。**
+- 有 2xx schema 的路由會照著[過濾回應](#過濾回應)。其他宣告只用來產生文件，執行時不檢查。
 - SSE 寫 `200: events({ … })`，列為 `text/event-stream`。OpenAPI 3.1 不能描述單一事件，各事件的格式放在擴充欄位 `x-events`。
 - `hidden: true` 的路由不列入文件。
 - `*name` 路由和無法轉換的 schema 會讓產生失敗，不會默默略過。

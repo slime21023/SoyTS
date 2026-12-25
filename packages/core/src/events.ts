@@ -17,6 +17,23 @@ export interface EventSchemas {
   readonly schemas: Schemas;
 }
 
+/** respond() 的結果。createApp 用它確認內容經過 schema 過濾。 */
+export class EventStream<out S extends Schemas = Schemas> extends Response {
+  readonly schemas: S;
+
+  constructor(schemas: S, body: ReadableStream<Uint8Array>) {
+    super(body, {
+      headers: {
+        "content-type": "text/event-stream",
+        "cache-control": "no-store",
+        // nginx 預設會先緩衝回應。
+        "x-accel-buffering": "no",
+      },
+    });
+    this.schemas = schemas;
+  }
+}
+
 /** 宣告好的一組事件，同時放進 `responses` 和用來回應。 */
 export interface Events<S extends Schemas = Schemas> extends EventSchemas {
   readonly schemas: S;
@@ -24,7 +41,10 @@ export interface Events<S extends Schemas = Schemas> extends EventSchemas {
    * 以 Server-Sent Events 回應。每筆資料依 schema 驗證並過濾，不合格就中斷連線。
    * 用戶端離線或服務關閉時 c.signal 會中止，來源等待資料時要使用它，否則不會停止。
    */
-  respond(c: Pick<Base, "request" | "signal">, source: () => AsyncIterable<EventFrom<S>>): Response;
+  respond(
+    c: Pick<Base, "request" | "signal">,
+    source: () => AsyncIterable<EventFrom<S>>,
+  ): EventStream<S>;
 }
 
 export interface EventsOptions {
@@ -61,14 +81,7 @@ export function events<const S extends Schemas>(
   return {
     schemas,
     respond: ({ request, signal }, source) =>
-      new Response(stream(request, signal, source, encode, heartbeatMs), {
-        headers: {
-          "content-type": "text/event-stream",
-          "cache-control": "no-store",
-          // nginx 預設會先緩衝回應。
-          "x-accel-buffering": "no",
-        },
-      }),
+      new EventStream(schemas, stream(request, signal, source, encode, heartbeatMs)),
   };
 }
 
