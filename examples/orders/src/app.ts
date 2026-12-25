@@ -1,5 +1,6 @@
 import { cors, createApp, type Logger, requestLog, routes } from "@soyts/core";
 import { telemetry } from "@soyts/otel";
+import { swaggerUi } from "@soyts/swagger-ui";
 import * as v from "valibot";
 import { Credentials, loginWith, requireAdmin, requireUserWith, Token } from "./auth.ts";
 import type { Database } from "./db.ts";
@@ -13,7 +14,7 @@ export interface Deps {
   /** 可以從瀏覽器呼叫的網站。 */
   corsOrigins?: readonly string[];
   /** 省略時不提供 OpenAPI 文件。 */
-  docs?: { path: string; document: object };
+  docs?: { path: string; pagePath: string; document: object };
 }
 
 const { get, post, group } = routes();
@@ -37,8 +38,13 @@ export function createOrdersApp({ db, tokens, logger, corsOrigins = [], docs }: 
     get("/admin/login", { bypasses: ["/admin"], hidden: true }).handle(
       () => new Response("用 POST /login 登入"),
     ),
-    // 文件會列出管理區的路由。不想公開時，把這條路由放進有 guard 的 group。
-    ...(docs ? [get(docs.path, { hidden: true }).handle(() => Response.json(docs.document))] : []),
+    // 文件會列出管理區的路由。不想公開時，把這兩條路由放進有 guard 的 group。
+    ...(docs
+      ? [
+          get(docs.path, { hidden: true }).handle(() => Response.json(docs.document)),
+          get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document)),
+        ]
+      : []),
   ];
   // cors 放最前面，逾時的回應才會帶 CORS header。
   const steps = [cors({ origins: corsOrigins }), telemetry(), requestLog({ logger })] as const;

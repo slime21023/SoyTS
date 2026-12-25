@@ -33,5 +33,7 @@ export const ConfigSchema = v.object({
   OTEL_EXPORTER_OTLP_ENDPOINT: v.optional(v.pipe(v.string(), v.url())),
   /** OpenAPI 文件的網址路徑。 */
   DOCS_PATH: v.optional(v.string(), "/openapi.json"),
+  /** 文件網頁的網址路徑。 */
+  DOCS_PAGE_PATH: v.optional(v.string(), "/docs"),
   DEMO_PASSWORD: v.optional(v.string(), "demo-password"),
 });

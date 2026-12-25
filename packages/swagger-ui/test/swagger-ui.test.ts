@@ -1,0 +1,42 @@
+import { expect, test } from "bun:test";
+import { swaggerUi } from "../src/index.ts";
+
+test("每次都回傳完整的網頁，不從其他網站載入檔案", async () => {
+  const page = swaggerUi({ info: { title: "訂單" } });
+  for (const response of [page(), page()]) {
+    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    const loaded: string[] = [];
+    const title: string[] = [];
+    await new HTMLRewriter()
+      .on("title", { text: ({ text }) => void title.push(text) })
+      .on("[src], link", {
+        element: (tag) =>
+          void loaded.push(tag.getAttribute("src") ?? tag.getAttribute("href") ?? ""),
+      })
+      .transform(response)
+      .text();
+    expect(title.join("")).toBe("訂單");
+    expect(loaded).toEqual(["data:,"]);
+  }
+});
+
+test("文件的內容不會變成 HTML 或程式碼", async () => {
+  const text = "</script><!--<script>alert(1)</script></title><b>&";
+  const document = { info: { title: text }, paths: { [text]: {} } };
+  const scripts: string[][] = [];
+  const html = await swaggerUi(document)().text();
+  let bold = 0;
+  await new HTMLRewriter()
+    .on("b", { element: () => void bold++ })
+    .on("script", {
+      element: () => void scripts.push([]),
+      text: ({ text }) => void scripts.at(-1)?.push(text),
+    })
+    .transform(new Response(html))
+    .text();
+  expect(bold).toBe(0);
+  expect(scripts).toHaveLength(3);
+  expect(JSON.parse(scripts[0]?.join("") ?? "")).toEqual(document);
+  // 未跳脫的 <!-- 會讓瀏覽器找不到 script 的結尾。
+  expect(html.slice(html.indexOf("<body>"))).not.toContain("<!--");
+});

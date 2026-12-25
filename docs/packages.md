@@ -8,6 +8,7 @@
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
 | `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
 | `@soyts/otel`         | 用 OpenTelemetry 記錄 trace 與指標        | 只有 Web API     | `core`（外部只相依 `@opentelemetry/api`） |
+| `@soyts/swagger-ui`   | 顯示 OpenAPI 文件的網頁                   | 只有 Web API     | 無（Swagger UI 內嵌在套件裡）             |
 | `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
 | `@soyts/cli`          | 開發與建置指令（`soyts`）          | Bun              | 無                         |
 | `examples/basic`      | 組裝範例，兼作執行檔的整合測試            |                  | 全部                       |
@@ -111,10 +112,11 @@ export default openapi(app, { info: { title: "My API", version: "1.0.0" } });
 
 // service.ts
 import document from "./openapi.json" with { type: "json" };
-// createMyApp({ …, docs: { path: config.DOCS_PATH, document } })
+// createMyApp({ …, docs: { path: config.DOCS_PATH, pagePath: config.DOCS_PAGE_PATH, document } })
 
 // app.ts：路徑由 app 決定，要保護就放進有 guard 的 group
 get(docs.path, { hidden: true }).handle(() => Response.json(docs.document));
+get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 ```
 
 - `soyts dev` 和 `soyts build` 加上 `--openapi src/openapi.ts`，會先更新 `src/openapi.json`。用 Node 或其他工具時執行 `soyts openapi src/openapi.ts`。
@@ -123,8 +125,19 @@ get(docs.path, { hidden: true }).handle(() => Response.json(docs.document));
 - **文件反映的是 `openapi.ts` 組裝的 app。** 依設定開關的路由要在這裡決定列不列入。
 - 文件會列出所有沒有 `hidden` 的路由，包含需要權限的。
 - schema 用 [Standard JSON Schema](https://github.com/standard-schema/standard-schema) 轉換，Zod 和 ArkType 已經內建。Valibot 要用 `convert` 接上 `@valibot/to-json-schema`，見 `examples/orders/src/openapi.ts`。
-- 版本是 OpenAPI 3.1。結果是一般物件，要加 `servers`、`security` 就展開後自己補。
+- 版本是 OpenAPI 3.1。結果是一般物件，要加 `servers` 就展開後自己補。登入方式見 [api.md](api.md#登入方式)。
 - 同名但內容不同的 schema 會加上編號，例如 `Order_2`。請求和回應的格式不完全相同時也會發生。
+
+### 文件網頁
+
+`@soyts/swagger-ui` 的 `swaggerUi(document)` 回傳一般的 handler，顯示 Swagger UI，可以登入並試打 API。
+
+- 文件和 Swagger UI 都內嵌在同一個網頁，約 2 MB，不連到其他網站，也不需要另外提供 JSON 的路由。沒有匯入就不會進執行檔。
+- 試打會送出真正的請求。登入資料只留在該分頁的記憶體，重新整理就清除。
+- 沒有寫 `servers` 時，請求送到網頁所在的網站。
+- 不能從網頁完成 OAuth 的授權碼流程，因為沒有提供轉址用的頁面。cookie 登入要先在同一個網站登入，網頁不能自己設定 cookie。
+- 網站若用 `Content-Security-Policy` 限制 script，要允許這個網頁的 inline script。
+- 想換成別的介面，就用自己的 handler 回傳它的 HTML。
 
 ## 安全預設
 

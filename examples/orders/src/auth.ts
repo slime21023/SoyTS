@@ -1,16 +1,19 @@
-import { type Base, type Context, HttpError, wrap } from "@soyts/core";
+import { type Base, type Context, describeSecurity, HttpError, wrap } from "@soyts/core";
 import * as v from "valibot";
 import type { Database, Order, Tx, User } from "./db.ts";
 import { hashPassword, type Tokens } from "./token.ts";
 
 export function requireUserWith(db: Database, tokens: Tokens) {
-  return async function requireUser(c: { request: Request }) {
+  async function requireUser(c: { request: Request }) {
     const [scheme, token] = c.request.headers.get("authorization")?.split(" ") ?? [];
     const userId = scheme === "Bearer" && token ? await tokens.verify(token) : undefined;
     const user = userId ? await db.userById(userId) : undefined;
     if (!user) throw new HttpError(401, { headers: { "www-authenticate": "Bearer" } });
     return { user };
-  };
+  }
+  return describeSecurity(requireUser, {
+    bearer: { type: "http", scheme: "bearer", description: "POST /login 回傳的 token" },
+  });
 }
 
 export function requireAdmin(c: { user: User }) {

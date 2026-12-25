@@ -23,7 +23,7 @@ export const ordersService = (async ({ env, logger }) => {
     tokens,
     logger,
     corsOrigins: config.CORS_ORIGINS,
-    docs: { path: config.DOCS_PATH, document },
+    docs: { path: config.DOCS_PATH, pagePath: config.DOCS_PAGE_PATH, document },
   });
   return {
     app: behindProxy(app, { hops: config.PROXY_HOPS }),

@@ -15,11 +15,22 @@ test("OpenAPI 文件的路徑由設定決定", async () => {
     return await app.fetch(new Request(`http://localhost${path}`));
   };
   expect(await (await get({}, "/openapi.json")).json()).toEqual(document);
+  const page = await get({}, "/docs");
+  expect(page.headers.get("content-type")).toStartWith("text/html");
+  expect(await page.text()).toContain("<title>Orders</title>");
+  expect((await get({ DOCS_PAGE_PATH: "/internal/docs" }, "/internal/docs")).status).toBe(200);
   const moved = { DOCS_PATH: "/internal/api.json" };
   expect((await get(moved, "/internal/api.json")).status).toBe(200);
   expect((await get(moved, "/openapi.json")).status).toBe(404);
   // 管理區需要登入，放在那裡會繞過 guard，所以啟動時就報錯。
   await expect(get({ DOCS_PATH: "/admin/api.json" }, "/")).rejects.toThrow();
+});
+
+test("文件標明哪些路由需要登入", () => {
+  const { paths, components } = document;
+  expect(components.securitySchemes.bearer.scheme).toBe("bearer");
+  expect(paths["/admin/orders"].get.security).toEqual([{ bearer: [] }]);
+  expect(paths["/login"].post).not.toHaveProperty("security");
 });
 
 test("CORS_ORIGINS 的網站可以從瀏覽器呼叫", async () => {
