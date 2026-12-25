@@ -16,6 +16,7 @@ import {
   type Server,
   type StandardSchemaV1,
 } from "@soyts/core";
+import { runOn } from "@soyts/core/host";
 import { fuzzCases } from "./fuzz.ts";
 
 export type CreateServer = (app: App, options: ServeOptions) => Server;
@@ -74,6 +75,21 @@ function pendingApp(handle: (request: Request) => Promise<Response>) {
     },
   };
   return { app, started: started.promise };
+}
+
+/** 送出第一塊之後就安靜的串流。 */
+function quietStream(options: { next?: Promise<void>; onCancel?: () => void } = {}) {
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encoder.encode("first"));
+      if (!options.next) return;
+      await options.next;
+      controller.enqueue(encoder.encode("second"));
+      controller.close();
+    },
+    cancel: () => options.onCancel?.(),
+  });
 }
 
 const anything: StandardSchemaV1 = {
@@ -467,6 +483,22 @@ export const cases: readonly Case[] = [
     },
   },
   {
+    // 比常見的閒置逾時（10 秒左右）更久。
+    name: "串流安靜 15 秒也不會斷線",
+    timeoutMs: 30_000,
+    run: (createServer) => {
+      const app = createApp([
+        get("/").handle(() => {
+          const next = new Promise<void>((resolve) => setTimeout(resolve, 15_000));
+          return new Response(quietStream({ next }));
+        }),
+      ]);
+      return serving(createServer, app, async (server) => {
+        assert.equal(await (await fetch(server.url)).text(), "firstsecond");
+      });
+    },
+  },
+  {
     name: "回應串流到一半用戶端中斷，來源會停止，c.signal 會中止",
     run: async (createServer) => {
       // 一種等著下一塊，一種因為用戶端沒有在讀而塞住。
@@ -626,6 +658,54 @@ export const cases: readonly Case[] = [
         await server.stop(AbortSignal.timeout(50));
         assert.equal(await pending, "aborted");
       });
+    },
+  },
+  {
+    name: "run 關閉時切斷不會結束的串流，來源會停止，代碼是 0",
+    run: async (createServer) => {
+      const cancelled = Promise.withResolvers<void>();
+      const aborted = Promise.withResolvers<void>();
+      const exited = Promise.withResolvers<number>();
+      let partStopped = false;
+      let signal = () => {};
+      let server: Server | undefined;
+      const app = createApp([
+        get("/").handle((c) => {
+          c.signal.addEventListener("abort", () => aborted.resolve());
+          return new Response(quietStream({ onCancel: cancelled.resolve }));
+        }),
+      ]);
+      const part = {
+        stop: async () => {
+          // 收尾要時間的元件也要來得及關閉。
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          partStopped = true;
+        },
+      };
+      await runOn(
+        {
+          env: {},
+          createServer: (given, options) => {
+            server = createServer(given, options);
+            return server;
+          },
+          onSignal: (listener) => {
+            signal = listener;
+          },
+          exit: exited.resolve,
+        },
+        () => ({ app, port: 0, parts: [part], shutdownTimeoutMs: 1000 }),
+        { logger: silent },
+      );
+      const response = await fetch((server as Server).url);
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      await reader.read();
+      const rest = reader.read().catch(() => "aborted");
+      signal();
+      assert.equal(await within(3000, exited.promise), 0);
+      assert.equal(partStopped, true);
+      const stopped = Promise.all([cancelled.promise, aborted.promise, rest]);
+      assert.notEqual(await within(1000, stopped), "逾時");
     },
   },
 ];

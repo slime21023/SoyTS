@@ -23,6 +23,8 @@ docker build -f examples/basic/Dockerfile -t soyts-example .
 
 這些是 `service.ts` 回傳的欄位。
 
+不會自己結束的串流會讓關閉等到 `shutdownTimeoutMs` 的四分之三（預設 6 秒），然後被切斷。用戶端要能重新連線。
+
 **`shutdownDelayMs + shutdownTimeoutMs` 要比平台強制終止的期限短。** `docker stop` 預設 10 秒，Kubernetes 的 `terminationGracePeriodSeconds` 預設 30 秒。
 
 Kubernetes 移除流量是非同步的，收到 `SIGTERM` 時可能還有請求送進來。滾動更新要避免掉請求，就把 `shutdownDelayMs` 設成幾秒。範例用 `SHUTDOWN_DELAY_MS` 控制。

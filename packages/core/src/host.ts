@@ -23,7 +23,7 @@ export interface Service {
   startTimeoutMs?: number;
   /** 收到訊號後先繼續服務這麼久，預設 0。 */
   shutdownDelayMs?: number;
-  /** 之後關閉元件的期限，預設 8 秒。用掉四分之三時中止還在跑的 job。 */
+  /** 之後關閉元件的期限，預設 8 秒。用掉四分之三時中止還在跑的 job，並切斷還沒結束的連線。 */
   shutdownTimeoutMs?: number;
 }
 
@@ -71,7 +71,7 @@ export async function runOn(
     if (serving && shutdownDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, shutdownDelayMs));
     }
-    // 期限前就中止 job，留四分之一的時間給它收尾，元件也才來得及關閉。
+    // 期限前就中止 job 和剩下的連線，留四分之一的時間收尾，元件也才來得及關閉。
     const early = setTimeout(
       () => interrupt.abort(new Error("關閉逾時")),
       shutdownTimeoutMs * 0.75,
@@ -103,6 +103,11 @@ export async function runOn(
       logger,
       ...(hostname === undefined ? {} : { hostname }),
     });
+    /** 不會自己結束的串流不能用完期限，所以和 job 同時中斷。 */
+    const stopServer = async (signal: AbortSignal) => {
+      await server.stop(AbortSignal.any([signal, interrupt.signal]));
+      if (interrupt.signal.aborted) logger.warn("關閉時切斷了還沒結束的連線");
+    };
     // 請求和 job 都用到 parts，所以一起最後啟動、同時最先關閉。
     const entry: Lifecycle = {
       async start(signal) {
@@ -110,7 +115,7 @@ export async function runOn(
         if (!stopping) await timer.start?.(signal);
       },
       async stop(signal) {
-        const results = await Promise.allSettled([server.stop(signal), drainJobs()]);
+        const results = await Promise.allSettled([stopServer(signal), drainJobs()]);
         for (const result of results) if (result.status === "rejected") throw result.reason;
       },
     };

@@ -64,6 +64,7 @@ await run(myService, { logger: createJsonLogger() });
 
 - `parts` 依啟動順序排列，關閉時反向。HTTP 服務和定時任務自動排在最後。所有元件共用同一個關閉期限：前面的元件用完時間，後面的仍會呼叫 `stop`，但不會等它完成。
 - 這個函式只建立物件，連線放在元件的 `start`。`startTimeoutMs`（預設 30 秒）不包含函式本身的時間。
+- 關閉時等進行中的請求和串流完成。`shutdownTimeoutMs` 用掉四分之三時切斷剩下的連線並記一筆警告，`c.signal` 會中止，串流的來源會收到 `cancel`。只要元件都關閉，代碼仍是 0。
 - 啟動失敗時寫一筆 log，以代碼 1 結束。啟動到一半收到訊號時，中止啟動並關閉已啟動的元件，不等 `shutdownDelayMs`。關閉期間再收到訊號就立刻結束。
 - 不影響服務的元件（例如送出監控資料）用 `bestEffortStop(part, { name, logger })` 包住：最多等 3 秒，關閉失敗只記警告。
 - 測試時直接呼叫 `myService({ env, logger })`，用回傳的 `app.fetch` 送請求，不必啟動程序。
@@ -147,7 +148,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 - 回應預設帶 `X-Content-Type-Options: nosniff`。
 - adapter 拒絕不合法的 `Host`。
 - 沒有 `cors()` 時，其他網站的前端讀不到回應。用法見 [api.md](api.md#cors)。
-- Bun 的串流回應超過 10 秒沒有資料會被斷線，長連線要定期送資料。
+- 串流回應多久沒有資料都不會被 adapter 斷線。前面的代理通常有自己的閒置逾時，長連線仍要定期送資料。
 - 預設不採用 `X-Forwarded-*`。放在代理後面時用 `behindProxy`，見 [deployment.md](deployment.md#放在代理後面)。
 
 部署相關的注意事項見 [deployment.md](deployment.md)。
@@ -158,6 +159,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 
 - `createServer` 支援 `hostname`、`logger`。
 - 有常駐程序的平台用 `runOn` 提供 `run`。
+- 還沒送完的回應不能因為閒置而斷線。`stop` 的 `signal` 中止時，切斷剩下的連線並結束。
 - 不自己限制 body 大小，那由 app 的 `maxBodyBytes` 控制。
 - 用 `setClientAddress` 提供直接連線的位址，不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。

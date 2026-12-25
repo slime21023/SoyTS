@@ -47,9 +47,48 @@ const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
 // 連線閒置超過這個秒數就關閉。
 const idleSeconds = 10;
 
+/**
+ * Bun 把安靜的串流也當成閒置。回應送完之前持續延長時限，
+ * 送完後就不再延長，連線照常在閒置後關閉。
+ */
+function createKeepAlive() {
+  let fresh: Request[] = [];
+  const sending = new Set<Request>();
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  /** 回應送完或連線關閉後，Bun 不再提供位址。 */
+  const isSending = (server: Bun.Server<undefined>, request: Request) =>
+    server.requestIP(request) !== null;
+
+  function extend(server: Bun.Server<undefined>) {
+    for (const request of sending) {
+      if (isSending(server, request)) server.timeout(request, idleSeconds);
+      else sending.delete(request);
+    }
+    if (sending.size > 0) return;
+    clearInterval(timer);
+    timer = undefined;
+  }
+
+  /** 開始送出回應時呼叫。 */
+  return (server: Bun.Server<undefined>, request: Request) => {
+    // 多數回應立刻送完，下一輪事件迴圈還在送的才需要追蹤。
+    if (fresh.push(request) > 1) return;
+    setImmediate(() => {
+      const batch = fresh;
+      fresh = [];
+      for (const item of batch) if (isSending(server, item)) sending.add(item);
+      if (sending.size === 0 || timer) return;
+      timer = setInterval(extend, (idleSeconds * 1000) / 2, server);
+      timer.unref();
+    });
+  };
+}
+
 export function createServer(app: App, options: ServeOptions): Server {
   const { logger = console } = options;
-  let server: ReturnType<typeof Bun.serve> | undefined;
+  const keepAlive = createKeepAlive();
+  let server: Bun.Server<undefined> | undefined;
 
   /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
   async function respond(request: Request): Promise<Response> {
@@ -87,6 +126,7 @@ export function createServer(app: App, options: ServeOptions): Server {
           } finally {
             // 一定要改回來，否則回應完的閒置連線永遠不會關閉。
             self.timeout(request, idleSeconds);
+            keepAlive(self, request);
           }
         },
       });
