@@ -18,3 +18,18 @@ export interface ServeOptions {
   /** app 之外的錯誤寫到這裡，預設是 console。 */
   logger?: Logger;
 }
+
+// 主機名稱或 [IPv6]，可以帶 port。其他字元可能改變組出來的網址路徑。
+const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
+
+export const isValidHost = (host: string): boolean => validHost.test(host);
+
+/** Request 不接受這些方法，adapter 要自己回 501。 */
+export const unsupportedMethods: ReadonlySet<string> = new Set(["CONNECT", "TRACE", "TRACK"]);
+
+/** 監聽所有介面時，回報可以直接連線的 localhost。 */
+export function serverUrl(hostname: string | undefined, port: number): URL {
+  const all = hostname === undefined || hostname === "0.0.0.0" || hostname === "::";
+  const host = all ? "localhost" : hostname.includes(":") ? `[${hostname}]` : hostname;
+  return new URL(`http://${host}:${port}/`);
+}

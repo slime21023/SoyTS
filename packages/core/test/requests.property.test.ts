@@ -1,13 +1,8 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
-import {
-  createApp,
-  getClientAddress,
-  routes,
-  type StandardSchemaV1,
-  setClientAddress,
-} from "../src/index.ts";
+import { plainAddress } from "../src/connection.ts";
+import { createApp, routes, type StandardSchemaV1 } from "../src/index.ts";
 
 const RUNS = Number(process.env.RUNS ?? 1000);
 const { get, post } = routes();
@@ -177,18 +172,13 @@ test("schema 回報的欄位路徑完整轉成 JSON", async () => {
 }, 60_000);
 
 test("只有 IPv4 對應的位址會去掉 ::ffff:", () => {
-  const read = (address: string) => {
-    const request = new Request("http://localhost/");
-    setClientAddress(request, address);
-    return getClientAddress(request);
-  };
   fc.assert(
     fc.property(fc.ipV4(), fc.ipV6(), (v4, v6) => {
-      assert.equal(read(v4), v4);
-      assert.equal(read(`::ffff:${v4}`), v4);
-      assert.equal(read(`::FFFF:${v4}`), v4);
-      assert.equal(read("::ffff:1:2"), "::ffff:1:2");
-      if (!/^::ffff:[\d.]+$/i.test(v6)) assert.equal(read(v6), v6);
+      assert.equal(plainAddress(v4), v4);
+      assert.equal(plainAddress(`::ffff:${v4}`), v4);
+      assert.equal(plainAddress(`::FFFF:${v4}`), v4);
+      assert.equal(plainAddress("::ffff:1:2"), "::ffff:1:2");
+      if (!/^::ffff:[\d.]+$/i.test(v6)) assert.equal(plainAddress(v6), v6);
     }),
     { numRuns: RUNS },
   );

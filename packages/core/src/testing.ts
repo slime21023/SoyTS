@@ -1,9 +1,10 @@
 import { type AppOptions, createApp } from "./app.ts";
+import { noConnection } from "./connection.ts";
 import type { Base } from "./context.ts";
 import { canonicalSegment } from "./router/path.ts";
 import type { Params } from "./router/pattern.ts";
 import { type Route, routes } from "./routes.ts";
-import { type Receiver, type SocketMessage, setUpgrade } from "./socket.ts";
+import type { Receiver, SocketMessage, Upgrade } from "./socket.ts";
 
 /** 外層 group 要提供的資料，不含框架自己放的欄位。 */
 type Outer<Needs> = Omit<Needs, keyof Base>;
@@ -148,7 +149,7 @@ export async function connect<Needs, P extends string>(
     for (const resolve of waiting.splice(0)) resolve(undefined);
     receiver?.closed();
   };
-  setUpgrade(request, (accept) => {
+  const upgrade: Upgrade = (accept) => {
     receiver = accept.open({
       send(message) {
         const next = waiting.shift();
@@ -161,9 +162,9 @@ export async function connect<Needs, P extends string>(
       pause() {},
     });
     return new Response(null);
-  });
+  };
 
-  const response = await app.fetch(request);
+  const response = await app.serve(request, { ...noConnection, upgrade });
   if (!receiver) throw new Error(`連線被拒絕：${response.status}`, { cause: response });
   const { message } = receiver;
   return {

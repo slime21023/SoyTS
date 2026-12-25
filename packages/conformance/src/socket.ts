@@ -2,15 +2,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, type Socket as NetSocket } from "node:net";
-import {
-  type App,
-  behindProxy,
-  createApp,
-  HttpError,
-  type Logger,
-  routes,
-  type Server,
-} from "@soyts/core";
+import { type App, behindProxy, createApp, HttpError, type Logger, routes } from "@soyts/core";
+import type { Server } from "@soyts/core/host";
 import type { Case, CreateServer } from "./index.ts";
 
 const silent: Logger = { info() {}, warn() {}, error() {} };

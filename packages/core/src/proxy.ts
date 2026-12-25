@@ -1,7 +1,5 @@
 import type { App } from "./app.ts";
-import { setClientAddress } from "./client-address.ts";
-import { getShutdownSignal, setShutdownSignal } from "./shutdown.ts";
-import { getUpgrade, setUpgrade } from "./socket.ts";
+import { type Connection, noConnection, serve } from "./connection.ts";
 
 export interface ProxyOptions {
   /** 請求會經過幾層自己的代理。0 代表沒有代理，不採用任何轉送的 header。 */
@@ -42,10 +40,6 @@ function withUrl(request: Request, url: string): Request {
   }
   const result = new Request(url, init);
   derived.set(request, result);
-  const shutdown = getShutdownSignal(request);
-  if (shutdown) setShutdownSignal(result, shutdown);
-  const upgrade = getUpgrade(request);
-  if (upgrade) setUpgrade(result, upgrade);
   return result;
 }
 
@@ -61,19 +55,17 @@ export function behindProxy(app: App, { hops }: ProxyOptions): App {
     throw new RangeError(`hops 要是 0 以上的整數：${hops}`);
   }
   if (hops === 0) return app;
-  return {
-    fetch(original) {
-      const address = clientOf(original, hops);
-      if (address === undefined) return app.fetch(original);
-      const protocol = original.headers.get("x-forwarded-proto");
-      // 只換協定，路徑維持原樣。
-      const url =
-        protocol === "https" || protocol === "http"
-          ? original.url.replace(/^https?:/, `${protocol}:`)
-          : original.url;
-      const request = url === original.url ? original : withUrl(original, url);
-      setClientAddress(request, address);
-      return app.fetch(request);
-    },
-  };
+  function forward(original: Request, connection: Connection) {
+    const address = clientOf(original, hops);
+    if (address === undefined) return serve(app, original, connection);
+    const protocol = original.headers.get("x-forwarded-proto");
+    // 只換協定，路徑維持原樣。
+    const url =
+      protocol === "https" || protocol === "http"
+        ? original.url.replace(/^https?:/, `${protocol}:`)
+        : original.url;
+    const request = url === original.url ? original : withUrl(original, url);
+    return serve(app, request, { ...connection, clientAddress: address });
+  }
+  return { fetch: (request) => forward(request, noConnection), serve: forward };
 }

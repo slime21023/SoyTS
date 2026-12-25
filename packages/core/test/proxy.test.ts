@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { behindProxy, createApp, routes, setClientAddress } from "../src/index.ts";
+import { noConnection } from "../src/connection.ts";
+import { serve } from "../src/host.ts";
+import { behindProxy, createApp, routes } from "../src/index.ts";
 
 const { on } = routes();
 const app = createApp([
@@ -10,8 +12,9 @@ const app = createApp([
 /** 直接連線的位址固定是 10.0.0.1。 */
 async function call(hops: number, headers: Record<string, string>, url = "http://api.test/a") {
   const request = new Request(url, { headers });
-  setClientAddress(request, "10.0.0.1");
-  return (await (await behindProxy(app, { hops }).fetch(request)).json()) as [string, string];
+  const connection = { ...noConnection, clientAddress: "10.0.0.1" };
+  const response = await serve(behindProxy(app, { hops }), request, connection);
+  return (await response.json()) as [string, string];
 }
 const addressOf = async (hops: number, value: string) =>
   (await call(hops, { "x-forwarded-for": value }))[0];
@@ -85,4 +88,15 @@ test("hops 是 0 時不採用任何 header，不合法時建立就報錯", async
   expect(behindProxy(app, { hops: 0 })).toBe(app);
   for (const hops of [-1, 1.5, Number.NaN])
     expect(() => behindProxy(app, { hops })).toThrow("hops");
+});
+
+test("fetch 忽略運行時多傳的參數，沒有 serve 的 app 仍可使用", async () => {
+  // Bun.serve 和 Workers 會傳入第二個參數，不能當成連線資料。
+  const fetch = app.fetch as (request: Request, extra: unknown) => Promise<Response>;
+  const response = await fetch(new Request("http://api.test/a"), { clientAddress: "6.6.6.6" });
+  expect(await response.json()).toEqual([null, "http://api.test/a"]);
+
+  const plain = { fetch: () => new Response("plain") };
+  const request = new Request("http://api.test/a");
+  expect(await (await serve(plain, request, noConnection)).text()).toBe("plain");
 });

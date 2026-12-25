@@ -22,7 +22,7 @@
 - adapter 之間不互相相依。共用的程式碼若只用 Web API，放進 `core`。
 - CLI 是開發工具，不進入 app 的執行檔，所以不與 `core`、adapter 綁在一起。
 - 設定、log、排程等功能先放在 `core`，需要分開匯入時用 subpath export，不另開套件。
-- 其他 WinterTC 環境可以直接使用 `App.fetch`，有平台專屬需求時才新增 adapter。Workers 的 adapter 只有 `createFetch(app)`，負責 WebSocket 和用戶端位址，見 [workers.md](workers.md)。
+- 其他 WinterTC 環境可以直接使用 `App.fetch`，有平台專屬需求時才新增 adapter。直接使用時沒有用戶端位址、關閉通知和 WebSocket。Workers 的 adapter 只有 `createFetch(app)`，負責 WebSocket 和用戶端位址，見 [workers.md](workers.md)。
 
 ## `core` 收什麼
 
@@ -157,15 +157,16 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 
 ## adapter 要做到的事
 
-新的 adapter 要通過 `@soyts/conformance` 的全部案例。Workers 不能在測試的程序裡啟動，所以另外寫測試，用 `@soyts/conformance/worker` 的 `startWorker` 執行。
+需要的型別和函式都在 `@soyts/core/host`。新的 adapter 要通過 `@soyts/conformance` 的全部案例。Workers 不能在測試的程序裡啟動，所以另外寫測試，用 `@soyts/conformance/worker` 的 `startWorker` 執行。
 
 - `createServer` 支援 `hostname`、`logger`。
 - 有常駐程序的平台用 `runOn` 提供 `run`。
 - 還沒送完的回應不能因為閒置而斷線。`stop` 的 `signal` 中止時，切斷剩下的連線並結束。
 - 不自己限制 body 大小，那由 app 的 `maxBodyBytes` 控制。
-- 用 `setShutdownSignal` 提供開始關閉的通知，在 `stop` 被呼叫時中止，SSE 才會立刻結束。
-- 帶有 `Upgrade: websocket` 的請求用 `setUpgrade` 提供升級的方法，連線實作 `Transport`。單則訊息至少接受 `maxSocketBytes`，並自己偵測已經斷線的用戶端。平台在斷線後會停止程式時，等 `Receiver.finished`。
-- 用 `setClientAddress` 提供直接連線的位址，不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
+- 收到請求後呼叫 `serve(app, request, connection)`，不直接呼叫 `app.fetch`。`connection` 的三項都要寫出來，做不到的寫 `undefined`：
+    - `clientAddress`：直接連線的位址。不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
+    - `shutdown`：在 `stop` 被呼叫時中止的 signal，SSE 和 WebSocket 才會立刻結束。
+    - `upgrade`：帶有 `Upgrade: websocket` 的請求才提供，連線實作 `Transport`。單則訊息至少接受 `maxSocketBytes`，並自己偵測已經斷線的用戶端。平台在斷線後會停止程式時，等 `Receiver.finished`。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
 - app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。
 - 送出回應時發現串流出錯，先用 `isLogged(error)` 確認 `createApp` 還沒有記錄，再寫進 `logger`。
