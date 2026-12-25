@@ -11,6 +11,8 @@ SoyTS is experimental. It isn't published to npm yet, and the API can change.
 
 ## Get started
 
+<!-- #region run -->
+
 You need Bun, in the version listed in `.bun-version`. From the root of the repository, run:
 
 ```sh
@@ -20,13 +22,18 @@ cd examples/basic
 bun run dev        # http://localhost:3000
 ```
 
+<!-- #endregion run -->
+
 ## Write an app
+
+<!-- #region write -->
 
 A service has three files.
 
 `app.ts` declares the routes and assembles them. It doesn't depend on a platform:
 
 ```ts
+// app.ts
 import { createApp, HttpError, type Logger, requestLog, routes } from "@soyts/core";
 import * as v from "valibot";
 
@@ -58,6 +65,7 @@ export function createNotesApp({ notes, logger }: { notes: Map<string, string>; 
 `service.ts` reads the configuration and creates what the app needs:
 
 ```ts
+// service.ts
 import { type DefineService, validate } from "@soyts/core";
 import * as v from "valibot";
 import { createNotesApp } from "./app.ts";
@@ -73,25 +81,26 @@ export const notesService = (async ({ env, logger }) => {
 `main.ts` picks a platform and starts the service. To run on Node.js, import `run` from `@soyts/adapter-node` instead. The other files stay the same:
 
 ```ts
+// main.ts
 import { run } from "@soyts/adapter-bun";
 import { notesService } from "./service.ts";
 
 await run(notesService);
 ```
 
+<!-- #endregion write -->
+
 ## Learn more
 
-The documentation is moving to English one topic at a time. Pages marked (zh) are still in Chinese.
-
-| To learn about | Read |
+| To | Read |
 |---|---|
-| How the parts fit together and how a request flows | [Architecture](docs/architecture.md) (zh) |
-| Routes, validation, guards, uploads, SSE, WebSocket, and testing | [Routes and steps](docs/api.md) (zh) |
-| Scheduled jobs | [Run scheduled jobs](docs/guides/scheduled-jobs.md) |
-| Configuration, startup, observability, OpenAPI, and the rules for each package | [Packages](docs/packages.md) (zh) |
-| Containers, shutdown, and proxies | [Deployment](docs/deployment.md) (zh) |
-| Cloudflare Workers, a secondary platform | [Workers](docs/workers.md) (zh) |
-| Goals and tradeoffs | [Goals](GOAL.md) (zh) |
+| Handle requests | [Routes](docs/guides/routes.md), [validation](docs/guides/validation.md), [forms and files](docs/guides/forms-and-uploads.md), [guards](docs/guides/guards.md), [wraps](docs/guides/wraps.md), [responses and errors](docs/guides/responses.md), [CORS](docs/guides/cors.md) |
+| Send live updates | [Server-sent events](docs/guides/server-sent-events.md), [WebSocket](docs/guides/websocket.md) |
+| Build a service | [Configuration and startup](docs/guides/services.md), [scheduled jobs](docs/guides/scheduled-jobs.md), [OpenAPI](docs/guides/openapi.md), [testing](docs/guides/testing.md), [the CLI](docs/guides/cli.md) |
+| Run in production | [Containers and proxies](docs/guides/deployment.md), [logs and traces](docs/guides/observability.md), [Cloudflare Workers](docs/guides/workers.md), a secondary platform |
+| Understand the design | [Architecture](docs/architecture.md), [goals](GOAL.md) |
+
+To browse the documentation as a website, run `bun run dev` in `docs/`.
 
 | Example | What it shows |
 |---|---|
@@ -102,7 +111,7 @@ The documentation is moving to English one topic at a time. Pages marked (zh) ar
 ## Work on SoyTS
 
 ```sh
-bun run ci         # format, dependency rules, build, types, and tests
+bun run ci         # format, dependency rules, links, build, types, and tests
 ```
 
-The `adapter-node` tests need Node.js 24.
+The `adapter-node` tests need Node.js 24. For the structure of the repository, see [Packages](docs/contributing/packages.md).

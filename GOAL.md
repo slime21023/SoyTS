@@ -1,36 +1,36 @@
-# SoyTS 的目標
+# Goals
 
-SoyTS 是以 TypeScript 與 ESM 撰寫的企業級後端框架。開發者用一般的 TypeScript 寫 app，在一個地方明確組裝，再編譯成 Bun AOT 執行檔，或在其他符合 WinterTC 的環境執行。
+SoyTS is a backend framework for enterprise services, written in TypeScript and ESM. You write an app in ordinary TypeScript and assemble it explicitly in one place. Then you compile it to an executable with Bun, or run it on another platform that follows WinterTC.
 
-專案目前是實驗試作。本文件只記錄方向與取捨，API 與實作都可能改變。
+The project is experimental. This page records direction and tradeoffs. The API and the implementation can both change.
 
-## 核心目標
+## What SoyTS aims for
 
-1. **支援 Bun AOT。** 執行檔所需的程式碼在建置期就全部確定，執行期不掃描目錄，也不動態載入模組。
-2. **以 WinterTC 標準為基礎。** 核心只使用標準 Web API。Bun、Node.js 與 Workers 的差異留在各自的轉接層，同一份 app 不必為平台改寫。主要平台是 Bun 與 Node.js，Workers 是次要平台，只維持可以執行。
-3. **以 interface 定義核心。** 框架與 app 都用一般的 TypeScript interface 描述需要的能力。物件形狀符合就能使用，實作可以替換。
-4. **讓開發者一看就懂。** app 在 `app.ts` 手動組裝，相依關係與啟動順序都看得見。錯誤盡量在型別檢查或建置時出現。
-5. **開始服務前就發現存取控制的漏洞。** 路由若可能繞過某個前綴的 guard，建立 app 時就報錯，刻意的例外要明確標示。路由比對、路徑正規化與這項稽核都有形式化規格，實作以差異測試和規格比對。
-6. **滿足企業應用的需要。** 涵蓋驗證、設定、錯誤處理、定時任務、可觀測性、安全預設與平順關閉。要擴充就增加容器副本。
+1. **Compile ahead of time with Bun.** The build knows all the code an executable needs. Nothing scans directories or loads modules at runtime.
+2. **Build on WinterTC standards.** The core uses only standard Web APIs. Differences between Bun, Node.js, and Workers stay in their adapters, so an app doesn't change with the platform. Bun and Node.js are the primary platforms. Workers is secondary: it's only kept working.
+3. **Define the core with interfaces.** The framework and apps describe what they need with ordinary TypeScript interfaces. Any object with the right shape works, so you can replace implementations.
+4. **Be easy to read.** You assemble the app by hand in `app.ts`, where dependencies and startup order are visible. Mistakes show up in type checks or the build whenever possible.
+5. **Find holes in access control before serving requests.** If a route could bypass the guard on a prefix, creating the app fails. Exceptions have to be marked. Route matching, path normalization, and this audit have a formal specification, and tests compare the implementation with it.
+6. **Cover what enterprise apps need.** That includes validation, configuration, error handling, scheduled jobs, observability, safe defaults, and clean shutdown. To scale, add containers.
 
-## 設計原則
+## Design principles
 
-遇到取捨時，依下列原則判斷：
+When there's a tradeoff, these decide:
 
-- **明確優於自動。** 寧可多寫幾行組裝程式碼，也不用隱藏的約定或全域狀態。
-- **一般的 TypeScript 優於框架專用寫法。** 能用函式、class 與 interface 表達的，就不新增概念。
-- **一件事只有一種寫法。** 新功能先看能否用現有的 interface 表達。
-- **建置期優於執行期。** 能提早確定或檢查的事，不留到執行時。
-- **採用標準與既有工具。** 例如驗證接受任何 Standard Schema 工具，不自創語法。
-- **容易測試。** 函式可以直接呼叫，相依可以換成假物件，測試不必啟動伺服器。
+- **Explicit over automatic.** A few more lines of assembly are better than hidden conventions or global state.
+- **Ordinary TypeScript over framework syntax.** If functions, classes, and interfaces can express it, don't add a concept.
+- **One way to do each thing.** Before adding a feature, check whether an existing interface can express it.
+- **Build time over runtime.** Decide and check as early as possible.
+- **Standards and existing tools.** For example, validation accepts any Standard Schema library instead of a syntax of its own.
+- **Easy to test.** You can call functions directly and replace dependencies with fakes. Tests don't need a server.
 
-## 與 egg.js 的關係
+## Relationship to egg.js
 
-SoyTS 取用 egg.js 的核心概念，例如統一的設定、生命週期與擴充能力。它不沿用 egg.js 的語法、目錄自動掃描、多程序模型與 Koa，也不以相容既有的 egg.js app 或外掛為目標。
+SoyTS takes core ideas from egg.js, such as unified configuration, lifecycle, and extensibility. It doesn't take its syntax, directory scanning, multi-process model, or Koa. Compatibility with existing egg.js apps or plugins isn't a goal.
 
-## 不做的事
+## What SoyTS doesn't do
 
-- 不做前端或全端框架，專注在後端服務。
-- 不自製 ORM、驗證工具或模板引擎，由 app 選擇並組裝。
-- 不做多程序管理。一個容器跑一個程序，副本數由部署平台控制。
-- 不為了某個平台的專屬功能，讓核心失去可攜性。
+- It isn't a frontend or full-stack framework. It focuses on backend services.
+- It has no ORM, validation library, or template engine of its own. Each app chooses and assembles them.
+- It doesn't manage processes. A container runs one process, and the platform controls the number of replicas.
+- It doesn't give up a portable core for features of a single platform.

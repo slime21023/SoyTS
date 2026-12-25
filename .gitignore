@@ -14,3 +14,8 @@ router-prototype/
 # wrangler 的暫存檔與本機 secret
 .wrangler/
 .dev.vars*
+
+# VitePress output and the examples extracted from the documentation
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/.examples/

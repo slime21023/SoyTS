@@ -1,4 +1,4 @@
-// 檢查 packages 之間的相依方向，規則說明見 docs/packages.md。
+// 檢查 packages 之間的相依方向，規則說明見 docs/contributing/packages.md。
 const allowed: Record<string, string[]> = {
   "@soyts/core": [],
   "@soyts/adapter-bun": ["@soyts/core"],

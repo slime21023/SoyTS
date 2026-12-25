@@ -1,22 +1,21 @@
-# router
+# Router
 
-路由的比對、正規化和稽核。這個目錄不匯入目錄以外的任何東西（`scripts/check-boundaries.ts` 會檢查），
-使用者是 `app/` 的組裝和請求處理，還有測試工具 `send`。
+Matches routes, normalizes paths, and audits guards. Nothing in this directory imports from outside it, which `scripts/check-boundaries.ts` checks. It's used by assembly and request handling in `app/`, and by the `send` test helper.
 
-## 實作與規格的對應
+## How the implementation maps to the specification
 
-| 規格（`packages/core/spec/`） | 實作 |
-|---|---|
-| `Router.dfy` | `pattern.ts`、`trie.ts`、`matcher.ts` |
+| Specification in `packages/core/spec/` | Implementation |
+| --- | --- |
+| `Router.dfy` | `pattern.ts`, `trie.ts`, `matcher.ts` |
 | `Path.dfy` | `path.ts` |
-| `Zones.dfy` | `audit.ts` 的路由稽核（`audit`） |
-| `Http.dfy` | `dispatch.ts`、`audit.ts` 的 group 重疊檢查（`auditScopes`） |
+| `Zones.dfy` | The route audit in `audit.ts` (`audit`) |
+| `Http.dfy` | `dispatch.ts`, and the check for overlapping groups in `audit.ts` (`auditScopes`) |
 
-規格證明的是模型，不是 TypeScript。兩者靠 `test/router/` 的差異測試對齊。
+The proofs cover the model, not the TypeScript. The differential tests in `test/router/` keep the two in line.
 
-## 改動時
+## Make a change
 
-1. 只改寫法、不改行為：跑 `bun test`，要和原本的標準答案一致。
-2. 改行為：先改規格，跑 `sh scripts/verify-spec.sh` 的驗證，再用 `sh scripts/build-oracle.sh`
-   重新產生 `test/router/oracle/generated.cjs`，和規格一起提交。
-3. 加大隨機測試的次數：`RUNS=20000 bun test test/router`。
+- **If the behavior stays the same,** run `bun test`. The results have to match the existing expected results.
+- **If the behavior changes,** change the specification first and verify it with `sh scripts/verify-spec.sh`. Then regenerate `test/router/oracle/generated.cjs` with `sh scripts/build-oracle.sh`, and commit it with the specification.
+
+To run more random cases, use `RUNS=20000 bun test test/router`.

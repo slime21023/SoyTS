@@ -109,5 +109,5 @@ createScheduler(service.jobs);
 
 ## Related
 
-- To record a trace span and a duration for each run, wrap the job in `observed` from `@soyts/otel`. See [Traces and metrics](../packages.md#trace-與指標).
-- Cloudflare Workers has no long-running process, so the platform triggers jobs instead. See [Workers](../workers.md).
+- To record a trace span and a duration for each run, wrap the job in `observed` from `@soyts/otel`. See [Record traces and metrics](observability.md#record-traces-and-metrics).
+- Cloudflare Workers has no long-running process, so the platform triggers jobs instead. See [Run jobs on Workers](workers.md#run-jobs-on-workers).
