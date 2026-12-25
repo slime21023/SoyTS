@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { echo } from "./echo.ts";
 
 const executable = join(
   import.meta.dir,
@@ -18,6 +19,7 @@ test("編譯出的執行檔可以回應請求", async () => {
     const greeting = await fetch(new URL("/hello/soy", url));
     expect(await greeting.text()).toBe("hello, soy (1)");
     expect(greeting.headers.get("x-request-id")).toBeTruthy();
+    expect(await echo(url, "hi")).toBe("hi");
   } finally {
     child.kill();
     await child.exited;

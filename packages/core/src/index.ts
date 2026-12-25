@@ -41,11 +41,25 @@ export {
   type RouteOptions,
   type Routes,
   routes,
+  type SocketBuilder,
+  type SocketOptions,
 } from "./routes.ts";
 export type { Job } from "./scheduler.ts";
 export { describeSecurity, type SecurityScheme, type SecuritySchemes } from "./security.ts";
 export type { ServeOptions, Server } from "./server.ts";
 export { setShutdownSignal } from "./shutdown.ts";
+export {
+  type Accept,
+  isWebSocketRequest,
+  maxSocketBytes,
+  type Receiver,
+  type Socket,
+  type SocketLimits,
+  type SocketMessage,
+  setUpgrade,
+  type Transport,
+  type Upgrade,
+} from "./socket.ts";
 export type {
   InferInput,
   InferOutput,

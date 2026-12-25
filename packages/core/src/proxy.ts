@@ -1,6 +1,7 @@
 import type { App } from "./app.ts";
 import { setClientAddress } from "./client-address.ts";
 import { getShutdownSignal, setShutdownSignal } from "./shutdown.ts";
+import { getUpgrade, setUpgrade } from "./socket.ts";
 
 export interface ProxyOptions {
   /** 請求會經過幾層自己的代理。0 代表沒有代理，不採用任何轉送的 header。 */
@@ -43,6 +44,8 @@ function withUrl(request: Request, url: string): Request {
   derived.set(request, result);
   const shutdown = getShutdownSignal(request);
   if (shutdown) setShutdownSignal(result, shutdown);
+  const upgrade = getUpgrade(request);
+  if (upgrade) setUpgrade(result, upgrade);
   return result;
 }
 

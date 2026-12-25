@@ -22,7 +22,7 @@ export interface CorsOptions {
 const corsSteps = new WeakSet<object>();
 
 /** 瀏覽器送的 Origin 是「協定://主機[:port]」，逐字比對，寫法不同就永遠不會符合。 */
-function assertOrigin(origin: string): void {
+export function assertOrigin(origin: string, owner = "cors"): void {
   let valid = /^[a-z][a-z\d+.-]*:\/\/[^/?#@*\s]+$/.test(origin);
   // 其他協定（例如 App 內嵌網頁的 capacitor://）沒有標準寫法可以比對。
   if (valid && /^https?:/.test(origin)) {
@@ -30,7 +30,7 @@ function assertOrigin(origin: string): void {
   }
   if (!valid) {
     throw new TypeError(
-      `cors 的來源 "${origin}" 不合法，要寫成 "https://app.example.com"：小寫，沒有路徑、預設的 port 和萬用字元`,
+      `${owner} 的來源 "${origin}" 不合法，要寫成 "https://app.example.com"：小寫，沒有路徑、預設的 port 和萬用字元`,
     );
   }
 }

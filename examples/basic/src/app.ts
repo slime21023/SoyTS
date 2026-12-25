@@ -25,7 +25,7 @@ const dailyReport = (logger: Logger): Job => ({
   run: async () => logger.info("送出每日報表"),
 });
 
-const { get, group } = routes();
+const { get, group, socket } = routes();
 
 /** 在這裡組裝 app。不碰特定平台，所以換運行時不必改。 */
 export function assemble(config: Config, logger: Logger) {
@@ -36,6 +36,10 @@ export function assemble(config: Config, logger: Logger) {
     get("/hello/:name").handle((c) => {
       const { name } = c.params;
       return new Response(`${config.GREETING}, ${name} (${counter.next(name)})`);
+    }),
+    // Workers 還不支援，會回 501。
+    socket("/echo").handle(async (c) => {
+      for await (const message of c.socket) await c.socket.send(message);
     }),
   ];
   const app = createApp(

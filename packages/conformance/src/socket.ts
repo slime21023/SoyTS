@@ -1,0 +1,297 @@
+/** WebSocket 的行為。用戶端是各運行時內建的 WebSocket，握手的細節用原始的連線檢查。 */
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { connect, type Socket as NetSocket } from "node:net";
+import {
+  type App,
+  behindProxy,
+  createApp,
+  HttpError,
+  type Logger,
+  routes,
+  type Server,
+} from "@soyts/core";
+import type { Case, CreateServer } from "./index.ts";
+
+const silent: Logger = { info() {}, warn() {}, error() {} };
+const { get, socket, group } = routes();
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`超過 ${ms} 毫秒`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+async function serving(
+  createServer: CreateServer,
+  app: App,
+  use: (server: Server) => Promise<void>,
+): Promise<void> {
+  const server = createServer(app, { port: 0, logger: silent });
+  await server.start();
+  try {
+    await use(server);
+  } finally {
+    await server.stop(AbortSignal.timeout(2000));
+  }
+}
+
+type Data = string | Uint8Array<ArrayBuffer>;
+
+/** 連線成功後回傳的用戶端。 */
+async function dial(server: Server, path: string) {
+  const url = new URL(path, server.url);
+  url.protocol = "ws:";
+  const ws = new WebSocket(url);
+  ws.binaryType = "arraybuffer";
+  const received: Data[] = [];
+  let wake = () => {};
+  ws.addEventListener("message", ({ data }) => {
+    received.push(typeof data === "string" ? data : new Uint8Array(data as ArrayBuffer));
+    wake();
+  });
+  const closed = new Promise<number>((resolve) => {
+    ws.addEventListener("close", ({ code }) => resolve(code));
+  });
+  await within(
+    2000,
+    new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve);
+      ws.addEventListener("error", () => reject(new Error("無法連線")));
+    }),
+  );
+  /** 等到收滿 count 則訊息。 */
+  const receive = (count: number) =>
+    within(
+      5000,
+      (async () => {
+        while (received.length < count) {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+        }
+        return received;
+      })(),
+    );
+  return { send: (data: Data) => ws.send(data), close: () => ws.close(), receive, closed };
+}
+
+/** 送出原始的握手，回傳連線和回應的開頭。 */
+async function handshake(server: Server, path: string, headers: Record<string, string> = {}) {
+  const lines = Object.entries({
+    host: "localhost",
+    connection: "Upgrade",
+    upgrade: "websocket",
+    "sec-websocket-version": "13",
+    "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+    ...headers,
+  }).map(([name, value]) => `${name}: ${value}\r\n`);
+  const connection: NetSocket = connect(Number(server.url.port), "localhost");
+  connection.on("error", () => {});
+  connection.write(`GET ${path} HTTP/1.1\r\n${lines.join("")}\r\n`);
+  const [data] = (await within(2000, once(connection, "data"))) as [Buffer];
+  const text = data.toString("latin1");
+  return { connection, status: Number(text.slice(9, 12)), head: text.toLowerCase() };
+}
+
+const echo = socket("/echo").handle(async (c) => {
+  for await (const message of c.socket) await c.socket.send(message);
+});
+
+export const socketCases: Case[] = [
+  {
+    name: "WebSocket 收送文字與二進位訊息，handler 結束就關閉",
+    run: (createServer) => {
+      const app = createApp([
+        socket("/rooms/:id").handle(async (c) => {
+          await c.socket.send(`room ${c.params.id}`);
+          for await (const message of c.socket) {
+            if (message === "bye") return;
+            await c.socket.send(message);
+          }
+        }),
+      ]);
+      return serving(createServer, app, async (server) => {
+        const client = await dial(server, "/rooms/7");
+        client.send("茶 🍵");
+        client.send(new Uint8Array([0, 255]));
+        client.send("");
+        client.send("bye");
+        const expected = ["room 7", "茶 🍵", new Uint8Array([0, 255]), ""];
+        assert.deepEqual(await client.receive(4), expected);
+        assert.equal(await within(2000, client.closed), 1000);
+      });
+    },
+  },
+  {
+    name: "WebSocket 握手經過 guard 與來源檢查，拒絕時照一般的 HTTP 回應",
+    run: (createServer) => {
+      const requireToken = (c: { request: Request }) => {
+        if (!new URL(c.request.url).searchParams.has("token")) throw new HttpError(401);
+      };
+      const app = createApp(
+        [group("/ws", [requireToken], [echo]), get("/").handle(() => new Response("ok"))],
+        { logger: silent },
+      );
+      return serving(createServer, app, async (server) => {
+        const attempt = async (path: string, headers?: Record<string, string>) => {
+          const { connection, status, head } = await handshake(server, path, headers);
+          connection.destroy();
+          // 每個回應都有，包含 101。
+          assert.match(head, /\r\nx-request-id: \S+\r\n/);
+          return status;
+        };
+        assert.equal(await attempt("/ws/echo"), 401);
+        assert.equal(await attempt("/ws/echo?token"), 101);
+        assert.equal(await attempt("/ws/echo?token", { origin: "http://localhost" }), 101);
+        assert.equal(await attempt("/ws/echo?token", { origin: "https://evil.test" }), 403);
+        assert.equal(await attempt("/ws/echo?token", { "sec-websocket-key": "x" }), 400);
+        assert.equal(await attempt("/nothing"), 404);
+        // 一般路由忽略升級要求。
+        assert.equal(await attempt("/"), 200);
+        assert.equal(await attempt("/", { upgrade: "h2c" }), 200);
+        assert.equal((await fetch(new URL("/ws/echo?token", server.url))).status, 426);
+      });
+    },
+  },
+  {
+    name: "WebSocket 經過 behindProxy 仍可連線，子協定回覆第一個",
+    run: (createServer) => {
+      const app = behindProxy(createApp([echo]), { hops: 1 });
+      return serving(createServer, app, async (server) => {
+        const { connection, status, head } = await handshake(server, "/echo", {
+          "x-forwarded-for": "203.0.113.7",
+          "x-forwarded-proto": "https",
+          "sec-websocket-protocol": "chat, other",
+        });
+        connection.destroy();
+        assert.equal(status, 101);
+        assert.match(head, /\r\nsec-websocket-protocol: chat\r\n/);
+      });
+    },
+  },
+  {
+    name: "WebSocket 的 handler 出錯以 1011 關閉，訊息太大以 1009 關閉",
+    run: (createServer) => {
+      const app = createApp(
+        [
+          socket("/fail").handle(() => {
+            throw new Error("boom");
+          }),
+          socket("/small", { maxMessageBytes: 10 }).handle(async (c) => {
+            for await (const _ of c.socket);
+          }),
+        ],
+        { logger: silent },
+      );
+      return serving(createServer, app, async (server) => {
+        assert.equal(await within(2000, (await dial(server, "/fail")).closed), 1011);
+        const small = await dial(server, "/small");
+        small.send("12345678901");
+        assert.equal(await within(2000, small.closed), 1009);
+      });
+    },
+  },
+  {
+    name: "WebSocket 的用戶端直接斷線時，迴圈結束，c.signal 中止",
+    run: async (createServer) => {
+      const finished = Promise.withResolvers<boolean>();
+      const app = createApp([
+        socket("/").handle(async (c) => {
+          for await (const _ of c.socket);
+          finished.resolve(c.signal.aborted);
+        }),
+      ]);
+      await serving(createServer, app, async (server) => {
+        const { connection } = await handshake(server, "/");
+        connection.destroy();
+        assert.equal(await within(2000, finished.promise), true);
+      });
+    },
+  },
+  {
+    name: "WebSocket 的用戶端不收資料時 send 會等待，斷線後放開",
+    run: async (createServer) => {
+      const total = 1000;
+      let sent = 0;
+      const finished = Promise.withResolvers<void>();
+      const app = createApp([
+        socket("/").handle(async (c) => {
+          const chunk = "x".repeat(64 * 1024);
+          while (sent < total && !c.signal.aborted) {
+            await c.socket.send(chunk);
+            sent++;
+          }
+          finished.resolve();
+        }),
+      ]);
+      await serving(createServer, app, async (server) => {
+        const { connection } = await handshake(server, "/");
+        connection.pause();
+        await sleep(500);
+        const stalled = sent;
+        await sleep(200);
+        assert.ok(stalled < total, "沒有等待用戶端");
+        assert.equal(sent, stalled);
+        connection.destroy();
+        await within(2000, finished.promise);
+      });
+    },
+  },
+  {
+    name: "WebSocket 的 handler 處理得慢時，訊息不會遺失",
+    run: (createServer) => {
+      const app = createApp([
+        socket("/", { maxMessageBytes: 200_000 }).handle(async (c) => {
+          let count = 0;
+          for await (const message of c.socket) {
+            await sleep(5);
+            await c.socket.send(`${count++} ${message.length}`);
+          }
+        }),
+      ]);
+      return serving(createServer, app, async (server) => {
+        const client = await dial(server, "/");
+        for (let i = 0; i < 60; i++) client.send("y".repeat(100_000));
+        const replies = await client.receive(60);
+        assert.deepEqual(
+          replies,
+          Array.from({ length: 60 }, (_, i) => `${i} 100000`),
+        );
+        client.close();
+      });
+    },
+  },
+  {
+    name: "關閉時 WebSocket 以 1001 結束，不理會的 handler 到期限時切斷",
+    run: async (createServer) => {
+      const ignored = Promise.withResolvers<boolean>();
+      const app = createApp([
+        echo,
+        socket("/stuck").handle(async (c) => {
+          c.signal.addEventListener("abort", () => ignored.resolve(true));
+          await new Promise(() => {});
+        }),
+      ]);
+      const polite = createServer(app, { port: 0, logger: silent });
+      await polite.start();
+      const client = await dial(polite, "/echo");
+      const stopping = polite.stop();
+      assert.equal(await within(2000, client.closed), 1001);
+      await within(2000, stopping);
+
+      const forced = createServer(app, { port: 0, logger: silent });
+      await forced.start();
+      const stuck = await dial(forced, "/stuck");
+      const deadline = new AbortController();
+      const stopped = forced.stop(deadline.signal);
+      assert.equal(await within(2000, ignored.promise), true);
+      deadline.abort();
+      await within(2000, stopped);
+      await within(2000, stuck.closed);
+    },
+  },
+];

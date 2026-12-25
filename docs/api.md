@@ -34,7 +34,7 @@ export const createOrdersApp = (db: Database) =>
 
 | 概念 | 用途 |
 |---|---|
-| `routes<C>()` | 取得宣告用的函式：`get`、`post`、`put`、`patch`、`delete`、`on(method)`、`group` |
+| `routes<C>()` | 取得宣告用的函式：`get`、`post`、`put`、`patch`、`delete`、`on(method)`、`socket`、`group` |
 | `get(path, options?)` 等 | 開始宣告一條路由。選項：`bypasses`、`maxBodyBytes`、`timeoutMs`、`responses`、`hidden` |
 | `.body`、`.form`、`.query`、`.pathParams` | 用 schema 驗證，結果放進 `c` 的同名欄位 |
 | `.stream(...types)` | 檢查 Content-Type，把還沒讀取的 body 放進 `c.stream` |
@@ -185,6 +185,57 @@ get("/:id/events", { responses: { 200: OrderEvents } })
 - `EventSource` 不能帶 `Authorization`。用 Bearer token 登入的前端改用 `fetch` 讀取串流。
 - 用戶端讀得慢，來源就跟著慢，資料不會堆在記憶體裡。
 
+## WebSocket
+
+雙向溝通用 `socket` 宣告，Bun 與 Node 支援。只需要伺服器推送時用 [SSE](#即時推送sse)，它比較簡單，瀏覽器也會自動重新連線。
+
+```ts
+const { socket } = routes<SignedIn>();
+const ChatInput = v.pipe(v.string(), v.parseJson(), v.object({ text: v.string() }));
+
+socket("/rooms/:id", { origins: ["https://app.example.com"], maxMessageBytes: 65_536 })
+  .use(loadRoom)
+  .handle(async (c) => {
+    const leave = c.room.join(c.socket);
+    try {
+      for await (const message of c.socket) {
+        const { text } = await validate(ChatInput, message);
+        await c.socket.send(JSON.stringify({ received: text }));
+      }
+    } finally {
+      leave();
+    }
+  });
+```
+
+- 步驟在建立連線之前執行。guard 丟出錯誤時回一般的 401、403，不會連線。稽核和一般路由相同。
+- 文字訊息是字串，二進位訊息是 `Uint8Array`。handler 結束就關閉連線。
+- **`await c.socket.send(…)` 會等用戶端收下資料。** 沒有等待而累積超過 16 MiB 時，連線會被切斷。
+- 用戶端離線或服務開始關閉時，`for await` 會結束，`c.signal` 會中止。等待其他資料時要使用 `c.signal`。
+
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `origins` | 同一個主機 | 允許哪些網站的網頁連線，`"*"` 開放給所有網站 |
+| `maxMessageBytes` | 1 MiB | 單則訊息的上限，最多 16 MiB |
+| `timeoutMs` | 同 `createApp` | 只限制步驟，不限制連線的時間 |
+| `bypasses` | | 和一般路由相同 |
+
+| 關閉代碼 | 原因 |
+|---|---|
+| 1000 | handler 正常結束 |
+| 1001 | 服務關閉 |
+| 1008 | handler 丟出 `ValidationError` 或 4xx 的 `HttpError`，不寫 log |
+| 1009 | 訊息超過上限 |
+| 1011 | handler 丟出其他錯誤，寫進 log |
+
+- **`origins` 不能取代登入。** 不是瀏覽器的用戶端可以不帶或偽造 `Origin`，身分要由 guard 檢查。
+- 瀏覽器的 WebSocket 不能帶 `Authorization`。用 cookie，或先呼叫 API 換一張短效、只能用一次的票券放進 query string。
+- 權限只在連線時檢查。需要立刻撤銷時，由 app 關閉連線。
+- 外層的 `wrap` 只包住握手，記到的狀態碼是 101。`socket` 沒有 `.wrap`。
+- 送出的內容不會自動過濾，要用 `validate` 的結果。
+- 廣播由 app 自己保存連線。多個副本之間要透過 Redis 這類服務傳遞。
+- 同一個路徑不能同時宣告 `get` 和 `socket`。不支援壓縮。用戶端要求子協定時回覆第一個，不檢查內容。
+
 ## CORS
 
 前端和 API 不在同一個來源（協定、主機、port 任一不同）時，把 `cors` 放在 `group` 的第一個步驟：
@@ -290,7 +341,7 @@ const requireUserWith = (db: Database) => {
 |---|---|
 | handler、guard | 直接呼叫函式 |
 | `wrap` | 呼叫 `.around(c, next)` |
-| 單一路由 | `send(route, …)` |
+| 單一路由 | `send(route, …)`，WebSocket 用 `connect(route, …)` |
 | 存取控制 | `app.fetch(request)`，用完整的 app |
 
 ```ts
@@ -304,7 +355,16 @@ expect(response.status).toBe(422);
 - `given` 是外層 `group` 會提供的資料，`params` 是路徑參數。漏給時編譯失敗。
 - `body` 以 JSON 送出。測試上傳時給 `FormData` 或 `Blob`，會原樣送出。
 - 驗證、步驟、時限與錯誤轉換都和正式執行相同。5xx 的原因寫進 `logger`，預設是 `console`。
-- **`send` 不執行外層 `group` 的步驟，不能證明路由受到保護。**
+- WebSocket 用 `connect`，參數和 `send` 相同，不必啟動伺服器。被拒絕時丟出錯誤，`cause` 是收到的 `Response`：
+
+```ts
+const client = await connect(rooms, { given: { user }, params: { id: "7" } });
+client.send("hi");
+expect(await client.receive()).toBe("hi");
+client.close();
+```
+
+- **`send` 和 `connect` 不執行外層 `group` 的步驟，不能證明路由受到保護。**
 
 ## 路由規則
 

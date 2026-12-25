@@ -3,6 +3,7 @@ import type { Base } from "./context.ts";
 import { canonicalSegment } from "./router/path.ts";
 import type { Params } from "./router/pattern.ts";
 import { type Route, routes } from "./routes.ts";
+import { type Receiver, type SocketMessage, setUpgrade } from "./socket.ts";
 
 /** 外層 group 要提供的資料，不含框架自己放的欄位。 */
 type Outer<Needs> = Omit<Needs, keyof Base>;
@@ -33,23 +34,15 @@ function encodeSegment(value: string): string | undefined {
   return canonicalSegment(encodeURIComponent(value));
 }
 
-/**
- * 只對一條路由送出請求，不需要登入或組裝整個 app。
- * 外層 group 的資料用 given 直接提供，其餘照正式流程執行：驗證、步驟、時限與錯誤轉換。
- *
- * 外層 group 的步驟不會執行，所以它不能證明路由受到保護。存取控制要用完整的 app 測試。
- */
-export async function send<Needs, P extends string>(
-  route: Route<Needs, P>,
-  ...[input, options]: Args<SendInput<Needs, P>>
-): Promise<Response> {
+/** 只含這條路由的 app，和送給它的請求。 */
+function prepare(route: Route<never>, input: object = {}, options?: AppOptions) {
   const {
     given,
     params = {},
     body,
     query = {},
     headers = {},
-  } = (input ?? {}) as {
+  } = input as {
     given?: object;
     params?: Record<string, string>;
     body?: unknown;
@@ -92,10 +85,93 @@ export async function send<Needs, P extends string>(
           headers: { "content-type": "application/json", ...headers },
           body: JSON.stringify(body),
         };
-  return await app.fetch(
-    new Request(`http://localhost${path}${search && `?${search}`}`, {
-      method: route.method,
-      ...init,
-    }),
-  );
+  const request = new Request(`http://localhost${path}${search && `?${search}`}`, {
+    method: route.method,
+    ...init,
+  });
+  return { app, request };
+}
+
+/**
+ * 只對一條路由送出請求，不需要登入或組裝整個 app。
+ * 外層 group 的資料用 given 直接提供，其餘照正式流程執行：驗證、步驟、時限與錯誤轉換。
+ *
+ * 外層 group 的步驟不會執行，所以它不能證明路由受到保護。存取控制要用完整的 app 測試。
+ */
+export async function send<Needs, P extends string>(
+  route: Route<Needs, P>,
+  ...[input, options]: Args<SendInput<Needs, P>>
+): Promise<Response> {
+  const { app, request } = prepare(route as Route<never>, input, options);
+  return await app.fetch(request);
+}
+
+/** 測試裡的用戶端。 */
+export interface TestSocket {
+  send(message: SocketMessage): void;
+  /** 下一則收到的訊息。連線結束後是 undefined。 */
+  receive(): Promise<SocketMessage | undefined>;
+  close(): void;
+  /** 連線結束時的代碼。用戶端自己關閉時是 1005。 */
+  readonly closed: Promise<number>;
+}
+
+/**
+ * 只對一條 `socket` 路由建立連線，不必啟動伺服器。參數和 `send` 相同，步驟照正式流程執行。
+ * 連線被拒絕時丟出錯誤，cause 是收到的 Response。
+ */
+export async function connect<Needs, P extends string>(
+  route: Route<Needs, P>,
+  ...[input, options]: Args<Omit<SendInput<Needs, P>, "body">>
+): Promise<TestSocket> {
+  const headers = {
+    connection: "Upgrade",
+    upgrade: "websocket",
+    "sec-websocket-version": "13",
+    "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+    ...(input as { headers?: Record<string, string> } | undefined)?.headers,
+  };
+  const { app, request } = prepare(route as Route<never>, { ...input, headers }, options);
+
+  let receiver: Receiver | undefined;
+  const received: SocketMessage[] = [];
+  const waiting: ((message: SocketMessage | undefined) => void)[] = [];
+  const closed = Promise.withResolvers<number>();
+  let open = true;
+  const finish = (code: number) => {
+    if (!open) return;
+    open = false;
+    closed.resolve(code);
+    for (const resolve of waiting.splice(0)) resolve(undefined);
+    receiver?.closed();
+  };
+  setUpgrade(request, (accept) => {
+    receiver = accept.open({
+      send(message) {
+        const next = waiting.shift();
+        if (next) next(message);
+        else received.push(message);
+        return undefined;
+      },
+      close: finish,
+      // 測試不必限制速度，但要和正式的 adapter 一樣不會因為來不及處理而關閉。
+      pause() {},
+    });
+    return new Response(null);
+  });
+
+  const response = await app.fetch(request);
+  if (!receiver) throw new Error(`連線被拒絕：${response.status}`, { cause: response });
+  const { message } = receiver;
+  return {
+    send(data) {
+      if (open) message(data);
+    },
+    async receive() {
+      if (received.length > 0 || !open) return received.shift();
+      return new Promise((resolve) => waiting.push(resolve));
+    },
+    close: () => finish(1005),
+    closed: closed.promise,
+  };
 }
