@@ -11,6 +11,7 @@ import {
   type App,
   type DefineService,
   HttpError,
+  isLogged,
   maxSocketBytes,
   type RunOptions,
   type ServeOptions,
@@ -214,7 +215,7 @@ export function createServer(app: App, options: ServeOptions): Server {
       await send(await respond(incoming, disconnected.signal), outgoing);
     } catch (error) {
       if (disconnected.signal.aborted) return;
-      logger.error("回應傳送失敗", { error, method: incoming.method });
+      if (!isLogged(error)) logger.error("回應傳送失敗", { error, method: incoming.method });
       if (outgoing.headersSent) outgoing.destroy();
       else outgoing.writeHead(500).end();
     } finally {

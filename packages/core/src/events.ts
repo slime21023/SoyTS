@@ -1,5 +1,5 @@
 import type { Base } from "./context.ts";
-import { abortOnShutdown } from "./shutdown.ts";
+import { abortOnShutdown, logStreamError } from "./shutdown.ts";
 import type { InferInput, StandardSchemaV1 } from "./standard-schema.ts";
 import { validate } from "./validation.ts";
 
@@ -161,6 +161,8 @@ function stream<T>(
             return;
           }
         } catch (error) {
+          // 等資料轉換時用戶端可能已經離線，這時候沒有人在等。
+          if (!signal.aborted) logStreamError(request, error);
           finish();
           throw error;
         }

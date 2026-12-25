@@ -198,7 +198,19 @@ export function createApp(
       const clientAddress = getClientAddress(original);
       if (clientAddress !== undefined) setClientAddress(request, clientAddress);
       const shutdown = getShutdownSignal(original);
-      if (shutdown) setConnection(request, { shutdown, abort });
+      // 不記完整網址，query string 常帶 token。
+      const logError = (message: string, error: unknown) =>
+        logger.error(message, {
+          error,
+          requestId: getRequestId(request),
+          method: request.method,
+          path: path ?? "(不合法)",
+        });
+      setConnection(request, {
+        shutdown,
+        abort,
+        logError: (error) => logError("回應傳送失敗", error),
+      });
 
       const c = {
         request,
@@ -244,13 +256,7 @@ export function createApp(
       }
       // 4xx 是用戶端的問題，不寫 log。用戶端先離線造成的失敗也不是伺服器的錯誤。
       if (failure && response.status >= 500 && !clientGone(signal)) {
-        // 不記完整網址，query string 常帶 token。
-        logger.error("請求處理失敗", {
-          error: failure.error,
-          requestId: c.requestId,
-          method: request.method,
-          path: path ?? "(不合法)",
-        });
+        logError("請求處理失敗", failure.error);
       }
       if (request.method !== "HEAD") return response;
       // HEAD 沒有 body，串流要取消，否則來源不會停。
