@@ -99,13 +99,12 @@ async function readForm(request: Request): Promise<[string, string | File][]> {
   if (mediaTypeOf(request) !== "multipart/form-data") {
     throw new HttpError(415, { detail: "Content-Type 必須是 multipart/form-data" });
   }
-  // 先讀完再解析，才分得出是超過上限、用戶端斷線，還是格式錯誤。
-  const bytes = await request.arrayBuffer();
-  const headers = { "content-type": request.headers.get("content-type") as string };
   let data: FormData;
   try {
-    data = await new Response(bytes, { headers }).formData();
+    data = await request.formData();
   } catch (cause) {
+    // 超過上限和用戶端斷線的錯誤來自 limitStream，其他的才是格式錯誤。
+    if (cause instanceof HttpError) throw cause;
     throw new HttpError(400, { detail: "multipart/form-data 格式錯誤", cause });
   }
   // 沒有選檔案的欄位，瀏覽器會送出沒有名稱的空檔案。當成沒有這個欄位。
