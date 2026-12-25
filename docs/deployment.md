@@ -73,6 +73,7 @@ bunx wrangler deploy      # 部署到自己的帳號
 - 定時任務由 `wrangler.jsonc` 的 `triggers.crons` 觸發，寫法要和 job 的 `cron` 完全相同。不支援 `timezone`，一律是 UTC。
 - **Workers 的星期用 1 代表星期日，`croner` 用 0。** 兩邊都要執行的 job 用 `MON` 這類縮寫，不要用數字。
 - 關閉定時任務要清空 `triggers.crons`。只設 `RUN_JOBS=false` 時，觸發會因為找不到 job 而失敗。
+- 表單裡沒有選檔案的欄位是空字串，其他平台則沒有這個欄位。可以不選的檔案寫成 `v.union([v.file(), v.literal("")])`，再用 `v.optional` 包住。
 - `wrangler dev` 會在 handler 回傳後讀掉剩下的請求 body，所以把 `c.request.body` 直接當成回應串流會斷線。在 `workerd` 直接執行沒有這個問題。
 
 ## 健康檢查

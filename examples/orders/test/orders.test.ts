@@ -21,9 +21,13 @@ async function setup() {
         method,
         headers: {
           ...(token ? { authorization: `Bearer ${token}` } : {}),
-          ...(data === undefined ? {} : { "content-type": "application/json" }),
+          ...(data === undefined || data instanceof FormData
+            ? {}
+            : { "content-type": "application/json" }),
         },
-        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+        ...(data !== undefined && {
+          body: data instanceof FormData ? data : JSON.stringify(data),
+        }),
       }),
     );
   const login = async (name: string) =>
@@ -73,6 +77,29 @@ test("輸入不合規回 422，沒有寫入", async () => {
   const ann = await login("ann");
   expect((await call("POST", "/orders", ann, { item: "", quantity: 0 })).status).toBe(422);
   expect(await db.allOrders()).toEqual([]);
+});
+
+test("上傳 CSV 匯入訂單，有一行不合規就整批拒絕", async () => {
+  const { db, call, login } = await setup();
+  const upload = (token: string | undefined, content: string) => {
+    const form = new FormData();
+    form.set("file", new File([content], "orders.csv", { type: "text/csv" }));
+    return call("POST", "/orders/import", token, form);
+  };
+  expect((await upload(undefined, "tea,2")).status).toBe(401);
+  const ann = await login("ann");
+
+  const rejected = await upload(ann, "tea,2\ncake,many\n");
+  expect(rejected.status).toBe(422);
+  expect(await rejected.json()).toMatchObject({ errors: [{ path: [1, "quantity"] }] });
+  expect((await upload(ann, "a".repeat(64 * 1024 + 1))).status).toBe(422);
+  expect(await db.allOrders()).toEqual([]);
+
+  expect((await upload(ann, "tea,2\r\ncake, 1\r\n")).status).toBe(201);
+  expect(await db.allOrders()).toMatchObject([
+    { userId: "u1", item: "tea", quantity: 2 },
+    { userId: "u1", item: "cake", quantity: 1 },
+  ]);
 });
 
 test("重複取消回 409，同時取消只有一個成功", async () => {

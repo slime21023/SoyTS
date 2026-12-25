@@ -187,7 +187,9 @@ function operation(
       schema,
     })),
   ];
-  const body = input("body");
+  // 路由只會宣告其中一個。
+  const body = input("body") ?? input("form");
+  const mediaType = schemas.form ? "multipart/form-data" : "application/json";
 
   // 框架自己會回的錯誤。其他的（例如 guard 丟出的 403）由 default 代表。
   const errors: Record<string, Json[]> = {};
@@ -241,7 +243,7 @@ function operation(
     ...(security.length > 0 && { security: requirements(security) }),
     ...(parameters.length > 0 && { parameters }),
     ...(body && {
-      requestBody: { required: true, content: { "application/json": { schema: body } } },
+      requestBody: { required: true, content: { [mediaType]: { schema: body } } },
     }),
     responses,
   };

@@ -21,7 +21,7 @@ type Args<T> = object extends T
 
 export type SendInput<Needs, P extends string> = Given<Needs> &
   PathParams<AllParams<Needs, P>> & {
-    /** 以 JSON 送出。 */
+    /** FormData 和 Blob 原樣送出，其他的以 JSON 送出。 */
     body?: unknown;
     query?: Record<string, string>;
     headers?: Record<string, string>;
@@ -86,8 +86,8 @@ export async function send<Needs, P extends string>(
   });
   const search = new URLSearchParams(query).toString();
   const init: RequestInit =
-    body === undefined
-      ? { headers }
+    body === undefined || body instanceof FormData || body instanceof Blob
+      ? { headers, ...(body !== undefined && { body }) }
       : {
           headers: { "content-type": "application/json", ...headers },
           body: JSON.stringify(body),

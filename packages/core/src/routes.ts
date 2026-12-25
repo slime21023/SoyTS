@@ -3,7 +3,7 @@ import type { Limits } from "./limits.ts";
 import type { AnyStep, Reserved, Wrap } from "./pipeline.ts";
 import type { Params } from "./router/pattern.ts";
 import type { InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
-import { body, pathParams, query } from "./validation.ts";
+import { body, form, pathParams, query } from "./validation.ts";
 
 export interface RouteOptions extends Partial<Limits> {
   /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */
@@ -20,6 +20,7 @@ export interface RouteOptions extends Partial<Limits> {
 /** 路由用來驗證請求的 schema。 */
 export interface RequestSchemas {
   readonly body?: StandardSchemaV1;
+  readonly form?: StandardSchemaV1;
   readonly query?: StandardSchemaV1;
   readonly pathParams?: StandardSchemaV1;
 }
@@ -87,6 +88,11 @@ export interface RouteBuilder<C, Needs, P extends string> {
   ): RouteBuilder<C & (Add extends object ? Add : unknown), Needs, P>;
   /** 讀取並驗證 JSON body，加進 c.body。大小上限由 maxBodyBytes 決定。 */
   body<S extends StandardSchemaV1>(schema: S): RouteBuilder<C & { body: InferOutput<S> }, Needs, P>;
+  /**
+   * 讀取並驗證 multipart/form-data，加進 c.form。欄位是字串或 File，重複出現的名稱會是陣列。
+   * 整個 body 會留在記憶體裡，大小上限由 maxBodyBytes 決定。不能和 body 一起使用。
+   */
+  form<S extends StandardSchemaV1>(schema: S): RouteBuilder<C & { form: InferOutput<S> }, Needs, P>;
   /** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
   query<S extends StandardSchemaV1>(
     schema: S,
@@ -132,10 +138,19 @@ function builder(draft: Draft): RouteBuilder<object, never, string> {
       steps: [...draft.steps, step],
       schemas: { ...draft.schemas, ...schemas },
     });
+  const addBody = (step: AnyStep, schemas: RequestSchemas) => {
+    if (draft.schemas.body || draft.schemas.form) {
+      throw new TypeError(
+        `${draft.method} ${draft.path} 的 body 只能讀一次，只能宣告一個 body 或 form`,
+      );
+    }
+    return add(step, schemas);
+  };
   return {
     use: (step: AnyStep) => add(step),
     wrap: (step: AnyStep) => add(step),
-    body: (schema: StandardSchemaV1) => add(body(schema), { body: schema }),
+    body: (schema: StandardSchemaV1) => addBody(body(schema), { body: schema }),
+    form: (schema: StandardSchemaV1) => addBody(form(schema), { form: schema }),
     query: (schema: StandardSchemaV1) => add(query(schema), { query: schema }),
     pathParams: (schema: StandardSchemaV1) => add(pathParams(schema), { pathParams: schema }),
     handle: (handler: Handler<never>) => ({ ...draft, handler }),
