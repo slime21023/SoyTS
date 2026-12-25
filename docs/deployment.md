@@ -55,6 +55,26 @@ app: behindProxy(createMyApp(deps), { hops: config.PROXY_HOPS }),
 - 每層代理都要把來源加進 `X-Forwarded-For`，最外層要覆寫 `X-Forwarded-Proto`，內層要原樣傳遞。
 - 不讀 `X-Forwarded-Host` 和 `Forwarded`。讓代理保留原本的 `Host`，nginx 要加 `proxy_set_header Host $host;`。
 
+## Cloudflare Workers
+
+`examples/basic` 的 `src/main.workers.ts` 和 `wrangler.jsonc` 可以直接參考。`service.ts` 和 `app.ts` 與其他平台共用，不需要 adapter，也不需要 `nodejs_compat`。
+
+```sh
+cd examples/basic
+bun run dev:workers       # 本機執行
+bunx wrangler deploy      # 部署到自己的帳號
+```
+
+和容器不同的地方：
+
+- **`parts` 的 `start` 和 `stop` 不會執行。** 要連線的元件改用平台的 binding，或在請求裡建立連線。
+- `Service` 的 `port`、`hostname` 和各種啟動、關閉期限都沒有作用。
+- 記憶體內的狀態隨時可能消失，不同請求也不一定看到同一份。範例的計數器只用來示範。
+- 定時任務由 `wrangler.jsonc` 的 `triggers.crons` 觸發，寫法要和 job 的 `cron` 完全相同。不支援 `timezone`，一律是 UTC。
+- **Workers 的星期用 1 代表星期日，`croner` 用 0。** 兩邊都要執行的 job 用 `MON` 這類縮寫，不要用數字。
+- 關閉定時任務要清空 `triggers.crons`。只設 `RUN_JOBS=false` 時，觸發會因為找不到 job 而失敗。
+- `wrangler dev` 會在 handler 回傳後讀掉剩下的請求 body，所以把 `c.request.body` 直接當成回應串流會斷線。在 `workerd` 直接執行沒有這個問題。
+
 ## 健康檢查
 
 用一般的路由即可，範例是 `GET /health`。

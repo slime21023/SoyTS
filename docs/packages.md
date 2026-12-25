@@ -19,7 +19,7 @@
 - adapter 之間不互相相依。共用的程式碼若只用 Web API，放進 `core`。
 - CLI 是開發工具，不進入 app 的執行檔，所以不與 `core`、adapter 綁在一起。
 - 設定、log、排程等功能先放在 `core`，需要分開匯入時用 subpath export，不另開套件。
-- Workers 等 WinterTC 環境可以直接使用 `App.fetch`，有平台專屬需求時才新增 adapter。
+- Workers 等 WinterTC 環境可以直接使用 `App.fetch`，有平台專屬需求時才新增 adapter。寫法見 [deployment.md](deployment.md#cloudflare-workers)。
 
 ## `core` 收什麼
 
@@ -166,7 +166,7 @@ get(docs.path, { hidden: true }).handle(() => Response.json(docs.document));
 - 關閉時等執行中的 job。`shutdownTimeoutMs` 用掉四分之三時中止它的 `signal`，剩下的時間用來收尾和關閉 `parts`。不理會 `signal` 的 job 會用完期限，程序以代碼 1 結束。
 - 測試時直接呼叫 `job.run(signal)`，用 `service.jobs` 確認啟用了哪些。要檢查 cron 寫法，用 `@soyts/core/host` 的 `createScheduler(service.jobs)`，寫錯會丟錯誤。
 - **多個程序或機器會各自執行同一個 job。** 要只執行一次，由部署方式控制（只讓一個實例啟用排程器），或由 job 自己取鎖。
-- Workers 沒有常駐程序，在平台的 cron 觸發裡直接呼叫 `job.run`。
+- Workers 沒有常駐程序，在平台的 cron 觸發裡直接呼叫 `job.run`，見 [deployment.md](deployment.md#cloudflare-workers)。
 
 ## 之後可能新增
 

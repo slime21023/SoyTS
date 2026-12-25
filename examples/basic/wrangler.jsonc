@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "soyts-example",
+  "main": "src/main.workers.ts",
+  "compatibility_date": "2026-12-17",
+  // 時間一律是 UTC。
+  "triggers": { "crons": ["0 0 * * *"] },
+  "vars": { "GREETING": "hello" }
+}

@@ -10,3 +10,7 @@ coverage/
 
 # 本機的原型，不提交
 router-prototype/
+
+# wrangler 的暫存檔與本機 secret
+.wrangler/
+.dev.vars*
