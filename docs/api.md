@@ -173,7 +173,7 @@ post("/avatar", { maxBodyBytes: 6_000_000 })
 - 需要登入的上傳，把 guard 放在 `.form` 前面，沒有登入就不會讀取檔案。
 - **`file.name` 和 `file.type` 由用戶端決定，不可信任。** 不要拿檔名組路徑，存檔時自己產生名稱。格式很重要時檢查檔案內容。
 - 接收多個檔案的欄位，單一檔案和陣列都要接受：`v.union([v.file(), v.array(v.file())])`。
-- 沒有選檔案的欄位視為沒有送出，schema 用 `v.optional`。Workers 收到的是空字串，見 [deployment.md](deployment.md#cloudflare-workers)。
+- 沒有選檔案的欄位視為沒有送出，schema 用 `v.optional`。Workers 收到的是空字串，見 [workers.md](workers.md)。
 
 ### 大檔案
 
@@ -293,7 +293,7 @@ socket("/rooms/:id", { origins: ["https://app.example.com"], maxMessageBytes: 65
 - 權限只在連線時檢查。需要立刻撤銷時，由 app 關閉連線。
 - 外層的 `wrap` 只包住握手，記到的狀態碼是 101。`socket` 沒有 `.wrap`。
 - 送出的內容不會自動過濾，要用 `validate` 的結果。
-- 廣播由 app 自己保存連線。多個副本之間要透過 Redis 這類服務傳遞，Workers 要用 [Durable Object](deployment.md#websocket-與-durable-object)。
+- 廣播由 app 自己保存連線，寫法見 `examples/chat`。多個副本之間要透過 Redis 這類服務傳遞，Workers 要用 [Durable Object](workers.md#websocket-與-durable-object)。
 - 同一個路徑不能同時宣告 `get` 和 `socket`。不支援壓縮。用戶端要求子協定時回覆第一個，不檢查內容。
 
 ## CORS

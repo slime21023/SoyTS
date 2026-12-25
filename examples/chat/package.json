@@ -3,19 +3,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "soyts dev src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test"
   },
   "dependencies": {
-    "@soyts/adapter-workers": "workspace:*",
+    "@soyts/adapter-bun": "workspace:*",
+    "@soyts/adapter-node": "workspace:*",
     "@soyts/core": "workspace:*",
     "valibot": "^1.6.0"
   },
   "devDependencies": {
+    "@soyts/cli": "workspace:*",
     "@soyts/conformance": "workspace:*",
     "@types/bun": "catalog:",
-    "typescript": "catalog:",
-    "wrangler": "^4.177.0"
+    "typescript": "catalog:"
   }
 }
