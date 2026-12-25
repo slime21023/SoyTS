@@ -7,7 +7,10 @@ import { MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk
 import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { bestEffortStop, type Lifecycle, type Logger } from "@soyts/core";
 
-/** 把 trace 和指標送到 OTLP 收集器。放在 parts 的第一個，關閉時才會最後送完。 */
+/**
+ * Sends traces and metrics to an OTLP collector. Put it first in `parts`, so that it stops last and
+ * sends everything.
+ */
 export function exportTelemetry(endpoint: string, logger: Logger): Lifecycle {
   const base = endpoint.replace(/\/+$/, "");
   const resource = resourceFromAttributes({ "service.name": "orders" });

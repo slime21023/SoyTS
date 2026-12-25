@@ -95,7 +95,7 @@ test("錯誤回應也有請求 ID，log 記下狀態碼", async () => {
     expect(response.status).toBe(status);
     expect(response.headers.get("x-request-id")).not.toBeNull();
     expect(entries.find((entry) => entry.message === "請求完成")?.fields.status).toBe(status);
-    // 只有 5xx 另外寫錯誤 log，而且不含 query string。
+    // Only a 5xx adds an error entry, and it doesn't contain the query string.
     expect(entries).toHaveLength(status >= 500 ? 2 : 1);
     expect(entries.map((entry) => entry.fields.path).join()).not.toContain("secret");
   }
@@ -169,7 +169,7 @@ test("wrap 把錯誤轉成 5xx 回應時，原本的錯誤仍寫進 log 一次",
 
   expect(await call("/problem")).toBe(500);
   expect(entries.map((entry) => entry.fields.error)).toEqual([boom]);
-  // 已經恢復或轉成 4xx 的不算伺服器錯誤。
+  // An error that was recovered from or turned into a 4xx isn't a server error.
   expect(await call("/recovered")).toBe(200);
   expect(await call("/domain")).toBe(409);
   expect(entries).toHaveLength(1);

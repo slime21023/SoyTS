@@ -1,7 +1,10 @@
 import type { Logger } from "../logger.ts";
 import type { Lifecycle } from "./lifecycle.ts";
 
-/** 關閉失敗或太久時只記警告，不算服務關閉失敗。用在送出監控資料這類元件。 */
+/**
+ * Wraps a part so that a failed or slow stop logs a warning instead of failing the shutdown. Use it
+ * for parts that aren't essential, such as sending telemetry. It waits 3 seconds by default.
+ */
 export function bestEffortStop(
   part: Lifecycle,
   { name, logger, timeoutMs = 3_000 }: { name: string; logger: Logger; timeoutMs?: number },
@@ -16,7 +19,8 @@ export function bestEffortStop(
         if (limit.aborted) reject(limit.reason);
         else limit.addEventListener("abort", () => reject(limit.reason), { once: true });
       });
-      // stop 同步丟出錯誤時不會走到 race，之後的中止就沒有人接住。
+      // If stop() throws synchronously, the race never starts, and nothing would catch a later
+      // abort.
       aborted.catch(() => {});
       try {
         await Promise.race([part.stop?.(limit), aborted]);

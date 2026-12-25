@@ -6,7 +6,7 @@ import type { Receiver, SocketMessage, Upgrade } from "./responses/socket.ts";
 import { canonicalSegment } from "./router/path.ts";
 import type { Params } from "./router/pattern.ts";
 
-/** 外層 group 要提供的資料，不含框架自己放的欄位。 */
+/** The data outer groups have to add, without the framework's own fields. */
 type Outer<Needs> = Omit<Needs, keyof Base>;
 type AllParams<Needs, P extends string> = Params<P> &
   (Needs extends { params: infer Q } ? Q : unknown);
@@ -16,26 +16,31 @@ type Given<Needs> = keyof Outer<Needs> extends never
   : { given: Outer<Needs> };
 type PathParams<T> = keyof T extends never ? { params?: undefined } : { params: T };
 
-/** 沒有必填的欄位時可以整個省略。 */
+/** The input can be left out if nothing in it is required. */
 type Args<T> = object extends T
   ? [input?: T, options?: AppOptions]
   : [input: T, options?: AppOptions];
 
 export type SendInput<Needs, P extends string> = Given<Needs> &
   PathParams<AllParams<Needs, P>> & {
-    /** FormData、URLSearchParams 和 Blob 原樣送出，其他的以 JSON 送出。 */
+    /**
+     * FormData, URLSearchParams, and Blob are sent as they are. Everything else is sent as JSON.
+     */
     body?: unknown;
     query?: Record<string, string>;
     headers?: Record<string, string>;
   };
 
-/** 網址無法表示時回傳 undefined，例如 `..` 會被當成上一層，請求就送到別的路由。 */
+/**
+ * Returns undefined if a URL can't express the value. For example, `..` means the parent, so the
+ * request would go to another route.
+ */
 function encodeSegment(value: string): string | undefined {
   if (value === "" || !value.isWellFormed()) return;
   return canonicalSegment(encodeURIComponent(value));
 }
 
-/** 只含這條路由的 app，和送給它的請求。 */
+/** An app with only this route, and the request to send to it. */
 function prepare(route: Route<never>, input: object = {}, options?: AppOptions) {
   const {
     given,
@@ -52,7 +57,7 @@ function prepare(route: Route<never>, input: object = {}, options?: AppOptions) 
   };
 
   const own = new Set([...route.path.matchAll(/\/[:*]([\w$]+)/g)].map((match) => match[1]));
-  // 不在路由裡的參數屬於外層的前綴。
+  // Parameters that aren't in the route belong to the prefix of an outer group.
   const prefix = Object.keys(params)
     .filter((name) => !own.has(name))
     .map((name) => `/:${name}`)
@@ -68,7 +73,7 @@ function prepare(route: Route<never>, input: object = {}, options?: AppOptions) 
     if (value === undefined) throw new TypeError(`缺少路徑參數 ${name}`);
     const parts = kind === "*" ? value.split("/") : [value];
     const segments = parts.map((part, i) => {
-      // * 參數可以用斜線結尾。
+      // A * parameter can end with a slash.
       const trailing = kind === "*" && part === "" && i === parts.length - 1;
       const segment = trailing ? "" : encodeSegment(part);
       if (segment === undefined) {
@@ -97,10 +102,12 @@ function prepare(route: Route<never>, input: object = {}, options?: AppOptions) 
 }
 
 /**
- * 只對一條路由送出請求，不需要登入或組裝整個 app。
- * 外層 group 的資料用 given 直接提供，其餘照正式流程執行：驗證、步驟、時限與錯誤轉換。
+ * Sends a request to a single route, without signing in or assembling the whole app. Pass the data
+ * from outer groups as `given`. Validation, steps, limits, and error handling work as in
+ * production.
  *
- * 外層 group 的步驟不會執行，所以它不能證明路由受到保護。存取控制要用完整的 app 測試。
+ * The steps of outer groups don't run, so this can't show that a route is protected. Test access
+ * control with the complete app.
  */
 export async function send<Needs, P extends string>(
   route: Route<Needs, P>,
@@ -110,19 +117,21 @@ export async function send<Needs, P extends string>(
   return await app.fetch(request);
 }
 
-/** 測試裡的用戶端。 */
+/** The client side of a connection in a test. */
 export interface TestSocket {
   send(message: SocketMessage): void;
-  /** 下一則收到的訊息。連線結束後是 undefined。 */
+  /** The next message. Undefined after the connection has ended. */
   receive(): Promise<SocketMessage | undefined>;
   close(): void;
-  /** 連線結束時的代碼。用戶端自己關閉時是 1005。 */
+  /** The code the connection ended with. It's 1005 if the client closed it. */
   readonly closed: Promise<number>;
 }
 
 /**
- * 只對一條 `socket` 路由建立連線，不必啟動伺服器。參數和 `send` 相同，步驟照正式流程執行。
- * 連線被拒絕時丟出錯誤，cause 是收到的 Response。
+ * Connects to a single `socket` route without starting a server. It takes the same arguments as
+ * `send`, and the steps work as in production.
+ *
+ * If the connection is rejected, it throws an error whose `cause` is the Response.
  */
 export async function connect<Needs, P extends string>(
   route: Route<Needs, P>,
@@ -158,7 +167,8 @@ export async function connect<Needs, P extends string>(
         return undefined;
       },
       close: finish,
-      // 測試不必限制速度，但要和正式的 adapter 一樣不會因為來不及處理而關閉。
+      // A test doesn't need to slow down, but like a real adapter, it must not close connections
+      // that can't keep up.
       pause() {},
     });
     return new Response(null);

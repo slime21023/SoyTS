@@ -16,18 +16,18 @@ export interface Responder {
   logger: Logger;
 }
 
-/** 處理一個請求：選出路由、執行步驟和 handler、轉換錯誤。 */
+/** Handles one request: picks the route, runs the steps and handler, and converts errors. */
 export async function respond(
   { resolve, defaults, logger }: Responder,
   original: Request,
   { clientAddress, shutdown, upgrade }: Connection,
 ): Promise<Response> {
   const path = canonicalPath(pathOf(original.url));
-  // 比對要在建立 request 之前，才知道套用哪一組限制。
+  // Match before creating the request, because the route decides the limits.
   const { endpoint, params } = resolve(original.method, path);
   const limits = { ...defaults, ...endpoint.limits };
   const { request, signal, abort, deadline, clear } = limitRequest(original, limits);
-  // 不記完整網址，query string 常帶 token。
+  // Leave out the query string, because it often contains tokens.
   const logError = (message: string, error: unknown) =>
     logger.error(message, {
       error,
@@ -44,13 +44,13 @@ export async function respond(
   const c = {
     request,
     params,
-    // 不用 request.signal：在 Node 上，Request 被回收後它就不會再中止。
+    // Not request.signal, because on Node.js it never aborts once the Request is garbage collected.
     signal,
     route: endpoint.route,
     requestId: getRequestId(request),
     clientAddress: plainAddress(clientAddress),
   };
-  // 宣告的長度已經超過就不必等 handler 去讀。
+  // If the declared length is already too large, don't wait for the handler to read the body.
   const precheck = () => {
     if (Number(request.headers.get("content-length") ?? 0) > limits.maxBodyBytes) {
       throw bodyTooLarge(limits.maxBodyBytes);
@@ -60,10 +60,10 @@ export async function respond(
   const { steps, handler } = endpoint;
   const chain: Chain = { steps, handler, precheck, deadline };
   let response: Response;
-  // 有值代表請求失敗過，包含已經被 wrap 轉成回應的錯誤。
+  // Set if the request failed, even if a wrap turned the error into a response.
   let failure: Chain["failure"];
   try {
-    // wrap 自己卡住時由這一層回應。
+    // If a wrap itself is stuck, this level responds.
     response = await until(() => run(chain, c), deadline, { yieldFirst: true });
     failure = chain.failure;
     if (response instanceof SocketResponse) {
@@ -82,12 +82,13 @@ export async function respond(
   } finally {
     clear();
   }
-  // 4xx 是用戶端的問題，不寫 log。用戶端先離線造成的失敗也不是伺服器的錯誤。
+  // A 4xx is the client's problem, so it isn't logged. A failure after the client disconnected
+  // isn't the server's fault either.
   if (failure && response.status >= 500 && !clientGone(signal)) {
     logError("請求處理失敗", failure.error);
   }
   if (request.method !== "HEAD") return response;
-  // HEAD 沒有 body，串流要取消，否則來源不會停。
+  // HEAD has no body. Cancel the stream, or its source would never stop.
   response.body?.cancel().catch(() => {});
   return new Response(null, response);
 }

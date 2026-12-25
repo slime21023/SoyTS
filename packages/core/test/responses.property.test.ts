@@ -10,7 +10,7 @@ const text = fc.string({ maxLength: 8 });
 const headers = fc.dictionary(fc.constantFrom("x-a", "content-type", "bad name", "x-b"), text, {
   maxKeys: 2,
 });
-/** handler 的一種結局。same 代表每次請求都拿到同一個物件。 */
+/** One way a handler can end. `same` means every request gets the same object. */
 const outcome = fc.oneof(
   fc.record({ kind: fc.constant("response" as const), body: fc.option(text), same: fc.boolean() }),
   fc.record({
@@ -52,7 +52,7 @@ test("不論 handler 回傳或丟出什麼，都有帶請求 ID 的正常回應"
           new Request("http://localhost/", { method, headers: { "x-request-id": "id-1" } }),
         );
         assert.equal(response.headers.get("x-request-id"), "id-1");
-        // 有 body 的 Response 只能送出一次，第二次是伺服器的錯誤。
+        // A Response with a body can be sent only once. The second time is a server error.
         const spent = o.kind === "response" && o.same && o.body !== null && attempt === 2;
         const want: number =
           o.kind === "response" && !spent ? 200 : o.kind === "httpError" && valid ? o.status : 500;

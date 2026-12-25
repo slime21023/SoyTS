@@ -5,26 +5,39 @@ import { requestIdHeader } from "../request/request-id.ts";
 import { editHeaders } from "../request/response-headers.ts";
 
 export interface CorsOptions {
-  /** 允許的來源，例如 `["https://app.example.com"]`。`"*"` 代表任何網站都能讀取回應。 */
+  /**
+   * Origins that may read responses, such as `["https://app.example.com"]`. Write them in
+   * lowercase, without a path or default port. `"*"` means any website.
+   */
   origins: "*" | readonly string[];
-  /** 允許瀏覽器帶 cookie。不可搭配 `"*"`。用 Authorization header 時不需要。 */
+  /**
+   * Lets browsers send cookies. Can't be combined with `"*"`. Not needed for the Authorization
+   * header. Defaults to false.
+   */
   credentials?: boolean;
-  /** 允許的方法。省略時依預檢的要求回覆，不存在的方法之後會得到 405。 */
+  /**
+   * Allowed methods. By default, a preflight allows the method it asks for, and one that doesn't
+   * exist gets a 405 later.
+   */
   methods?: readonly string[];
-  /** 允許的請求 header。省略時依預檢的要求回覆。 */
+  /** Allowed request headers. By default, a preflight allows the ones it asks for. */
   headers?: readonly string[];
-  /** 前端的程式可以讀取的回應 header，預設是 `["x-request-id"]`。 */
+  /** Response headers that the frontend can read. Defaults to `["x-request-id"]`. */
   exposeHeaders?: readonly string[];
-  /** 瀏覽器可以沿用預檢結果的秒數，預設 600。 */
+  /** How long browsers can reuse the result of a preflight. Defaults to 600. */
   maxAgeSeconds?: number;
 }
 
 const corsSteps = new WeakSet<object>();
 
-/** 瀏覽器送的 Origin 是「協定://主機[:port]」，逐字比對，寫法不同就永遠不會符合。 */
+/**
+ * Browsers send an Origin as protocol://host[:port]. It's compared as text, so any other spelling
+ * would never match.
+ */
 export function assertOrigin(origin: string, owner = "cors"): void {
   let valid = /^[a-z][a-z\d+.-]*:\/\/[^/?#@*\s]+$/.test(origin);
-  // 其他協定（例如 App 內嵌網頁的 capacitor://）沒有標準寫法可以比對。
+  // Other protocols, such as capacitor:// for pages inside an app, have no standard spelling to
+  // compare with.
   if (valid && /^https?:/.test(origin)) {
     valid = URL.canParse(origin) && new URL(origin).origin === origin;
   }
@@ -36,12 +49,13 @@ export function assertOrigin(origin: string, owner = "cors"): void {
 }
 
 /**
- * 讓其他網站的前端可以呼叫。放在 `group` 的第一個步驟，通常是 `group("/", …)`。
+ * Lets browser apps on other origins read this app's responses.
  *
- * 預檢由它直接回應，不經過後面的 guard，因為瀏覽器的預檢不帶憑證。
- * 真正的請求照常經過所有步驟，錯誤回應也會帶 CORS header。
+ * Put it before every other step, usually first in `group("/", …)`. It answers preflight requests
+ * itself, because they carry no credentials and a guard would reject them. Other requests go
+ * through all steps, and errors have CORS headers too.
  *
- * 它只決定前端能不能讀取回應，不會擋下請求，不能用來防止 CSRF。
+ * CORS doesn't block requests, so don't rely on it to prevent CSRF.
  */
 export function cors({
   origins,
@@ -54,7 +68,7 @@ export function cors({
   if (origins === "*") {
     if (credentials) throw new TypeError('cors 的 credentials 不可搭配 origins: "*"');
   } else {
-    // 少了括號的字串會被拆成單一字元。
+    // A string without brackets would be split into characters.
     if (!Array.isArray(origins)) throw new TypeError('cors 的 origins 要是陣列或 "*"');
     for (const origin of origins) assertOrigin(origin);
   }
@@ -63,13 +77,14 @@ export function cors({
   }
   const allowed = new Set(origins === "*" ? [] : origins);
 
-  /** 加上允許的來源。不允許時回傳 false。 */
+  /** Adds the allowed origin. Returns false if it isn't allowed. */
   function allow(headers: Headers, origin: string | null): boolean {
     if (origins === "*") {
       headers.set("access-control-allow-origin", "*");
       return true;
     }
-    // 不論有沒有允許都要加，否則快取會把一個來源的回應給另一個來源。
+    // Add this even if the origin isn't allowed. Otherwise, a cache could give one origin's
+    // response to another.
     headers.append("vary", "Origin");
     if (origin === null || !allowed.has(origin)) return false;
     headers.set("access-control-allow-origin", origin);
@@ -96,10 +111,10 @@ export function cors({
       if (request.method === "OPTIONS" && origin !== null && method !== null) {
         return preflight(request, method);
       }
-      // createApp 仍會把 5xx 的原因寫進 log。
+      // createApp still logs the cause of a 5xx.
       const response = await next().catch(toProblemResponse);
       return editHeaders(response, (headers) => {
-        // handler 自己決定了就保留，例如對所有網站公開的檔案。
+        // Keep what the handler set, such as for a file that every website may read.
         if (headers.has("access-control-allow-origin")) return;
         if (allow(headers, origin) && exposeHeaders.length > 0) {
           headers.set("access-control-expose-headers", exposeHeaders.join(", "));
@@ -111,14 +126,17 @@ export function cors({
   return step;
 }
 
-/** 路由沒有自己的 OPTIONS，寫在路由上的 cors 收不到預檢。 */
+/** Routes have no OPTIONS of their own, so a cors on a route would never get the preflight. */
 export function assertNoCors(label: string, steps: readonly AnyStep[]): void {
   if (steps.some((step) => corsSteps.has(step))) {
     throw new TypeError(`${label} 的 cors 收不到預檢請求，要放在 group 的步驟裡`);
   }
 }
 
-/** guard 先執行的話會拒絕預檢，因為預檢不帶憑證。steps 包含外層的步驟。 */
+/**
+ * A guard that runs first would reject the preflight, which carries no credentials. `steps`
+ * includes those of outer groups.
+ */
 export function assertCorsFirst(label: string, steps: readonly AnyStep[]): void {
   const index = steps.findIndex((step) => corsSteps.has(step));
   if (index < 0) return;

@@ -2,7 +2,8 @@ import { waitUntil } from "cloudflare:workers";
 import type { App } from "@soyts/core";
 import { type Accept, isWebSocketRequest, serve } from "@soyts/core/host";
 
-// 只宣告用到的部分。安裝 @cloudflare/workers-types 會和其他運行時的全域型別衝突。
+// Declares only what's used. The global types of @cloudflare/workers-types conflict with those of
+// the other runtimes.
 interface WorkersSocket extends WebSocket {
   accept(): void;
 }
@@ -10,13 +11,13 @@ declare const WebSocketPair: new () => { 0: WebSocket; 1: WorkersSocket };
 
 function upgrade(request: Request, { headers, open }: Accept): Response {
   const { 0: client, 1: server } = new WebSocketPair();
-  // 預設是 Blob。要在 accept 之前設定。
+  // The default is Blob. Set this before accept().
   server.binaryType = "arraybuffer";
   server.accept();
-  // 平台沒有暫停接收的方法，也不提供還有多少資料沒送出。
+  // The platform can't pause receiving, and it doesn't say how much data is unsent.
   const receiver = open({
     send(message) {
-      // 用戶端已經開始關閉，只是還沒收到 close 事件。
+      // The client has started to close, but the close event hasn't arrived yet.
       if (server.readyState !== WebSocket.OPEN) return undefined;
       server.send(message as string | Uint8Array<ArrayBuffer>);
       return undefined;
@@ -27,29 +28,33 @@ function upgrade(request: Request, { headers, open }: Accept): Response {
     receiver.message(typeof data === "string" ? data : new Uint8Array(data as ArrayBuffer));
   });
   const leave = () => {
-    // compatibility_date 早於 2026-04-07 時，平台不會自己回覆關閉。
+    // With a compatibility_date before 2026-04-07, the platform doesn't answer a close by itself.
     if (server.readyState === WebSocket.CLOSING) server.close();
     receiver.closed();
-    // 斷線後平台就會停止程式，要求它等 handler 收尾。
+    // The platform stops the code after a disconnect. Ask it to wait until the handler has cleaned
+    // up.
     waitUntil(receiver.finished);
   };
   server.addEventListener("close", leave);
-  // 用戶端沒有正常關閉就斷線時，不一定有 close 事件。
+  // A client that disappears without closing doesn't always cause a close event.
   server.addEventListener("error", leave);
-  // 平台不會自己回覆子協定，沒有回覆的話瀏覽器會斷線。
+  // The platform doesn't answer a subprotocol by itself, and browsers disconnect without an answer.
   const [protocol] = (request.headers.get("sec-websocket-protocol") ?? "").split(",");
   if (protocol) headers.set("sec-websocket-protocol", protocol.trim());
   const init: ResponseInit & { webSocket: WebSocket } = { status: 101, headers, webSocket: client };
   return new Response(null, init);
 }
 
-/** 回傳 Worker 或 Durable Object 的 `fetch`。 */
+/**
+ * Returns the `fetch` of a Worker or Durable Object. It connects the app to WebSocket and the
+ * client's address.
+ */
 export function createFetch(app: App): (request: Request) => Response | Promise<Response> {
   return (request) =>
     serve(app, request, {
-      // 由 Cloudflare 填入，用戶端不能偽造。
+      // Set by Cloudflare. Clients can't fake it.
       clientAddress: request.headers.get("cf-connecting-ip") ?? undefined,
-      // 平台不通知服務即將關閉。
+      // The platform doesn't announce that it's about to stop.
       shutdown: undefined,
       upgrade: isWebSocketRequest(request) ? (accept) => upgrade(request, accept) : undefined,
     });

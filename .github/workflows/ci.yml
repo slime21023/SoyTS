@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# 同一個分支有新的推送時，取消舊的執行。
+# Cancel older runs when a branch gets a new push.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -24,7 +24,7 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      # adapter-node 的測試在 Node 上執行。
+      # The adapter-node tests run on Node.js.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -33,7 +33,7 @@ jobs:
 
       - run: bun run ci
 
-      # 建置會更新產生的檔案。有差異代表忘了提交。
+      # The build updates generated files. A difference means that someone forgot to commit them.
       - run: git diff --exit-code -- '**/openapi.json'
 
   container:
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 建置範例映像並實際啟動與關閉。
+      # Build the example image, start it, and stop it.
       - run: bash scripts/smoke-container.sh
 
   spec:

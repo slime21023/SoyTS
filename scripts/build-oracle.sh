@@ -1,5 +1,6 @@
 #!/bin/sh
-# 把規格翻譯成 JavaScript，讓差異測試直接和證明過的內容比對。改了規格後要重跑。
+# Translates the specification to JavaScript, so that the differential tests compare with what was
+# proven. Run it again after you change the specification.
 set -e
 cd "$(dirname "$0")/../packages/core"
 tmp=$(mktemp -d)

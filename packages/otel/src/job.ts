@@ -10,12 +10,12 @@ import {
 import type { Job } from "@soyts/core";
 import { scope } from "./scope.ts";
 
-// 定時任務比請求久得多，單位是秒。
+// In seconds. Jobs take much longer than requests.
 const boundaries = [0.1, 0.5, 1, 5, 10, 30, 60, 300, 900, 1800, 3600];
 
 /**
- * 回傳行為相同的 job，每次執行另外產生一個 span 和一筆 `soyts.job.duration`。
- * 錯誤照樣往外丟，由排程器寫進 log。
+ * Returns a job that behaves the same and also records a span and `soyts.job.duration` for each
+ * run. Errors pass through, and the scheduler logs them.
  */
 export function observed(job: Job): Job {
   let duration: Histogram | undefined;

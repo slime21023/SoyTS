@@ -22,7 +22,7 @@ test("OpenAPI 文件的路徑由設定決定", async () => {
   const moved = { DOCS_PATH: "/internal/api.json" };
   expect((await get(moved, "/internal/api.json")).status).toBe(200);
   expect((await get(moved, "/openapi.json")).status).toBe(404);
-  // 管理區需要登入，放在那裡會繞過 guard，所以啟動時就報錯。
+  // The admin area needs sign-in. A document there would bypass the guard, so startup fails.
   await expect(get({ DOCS_PATH: "/admin/api.json" }, "/")).rejects.toThrow();
 });
 

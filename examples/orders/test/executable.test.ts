@@ -42,7 +42,7 @@ test.each(commands)("%s：登入、下單、查詢", async (_name, command) => {
   }
 });
 
-// Windows 沒有 SIGTERM，不會走平順關閉。
+// Windows has no SIGTERM, so there's no clean shutdown to test.
 test.skipIf(process.platform === "win32").each(commands)(
   "%s：關閉前送完 trace 和指標",
   async (_name, command) => {

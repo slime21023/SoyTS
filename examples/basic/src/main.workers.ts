@@ -3,18 +3,20 @@ import { createFetch } from "@soyts/adapter-workers";
 import { createJsonLogger } from "@soyts/core";
 import { basicService } from "./service.ts";
 
-// 在最外層組裝，設定錯誤時 Worker 不會啟動，不必等到第一個請求。
-// 這裡不能連線，也沒有啟動與關閉的時機，所以 parts 不會執行。
+// Assembled at the top level, so that invalid configuration keeps the Worker from starting instead
+// of failing the first request. Connections aren't possible here, and nothing starts or stops, so
+// `parts` don't run.
 const { app, jobs } = await basicService({ env, logger: createJsonLogger() });
 
 export default {
   fetch: createFetch(app),
 
-  /** 由 wrangler.jsonc 的 triggers.crons 觸發，寫法要和 job 的 cron 完全相同。 */
+  /** Called by triggers.crons in wrangler.jsonc, which must match the `cron` of the job exactly. */
   async scheduled({ cron }: { cron: string }) {
     const due = jobs.filter((job) => job.cron === cron);
     if (due.length === 0) throw new Error(`沒有 job 的排程是 ${cron}`);
-    // 一個失敗時，其他的仍要跑完。Workers 不會通知快要到期，所以 signal 不會中止。
+    // If one job fails, the others still have to finish. Workers doesn't announce that time is
+    // running out, so this signal never aborts.
     const { signal } = new AbortController();
     const results = await Promise.allSettled(due.map((job) => job.run(signal)));
     const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));

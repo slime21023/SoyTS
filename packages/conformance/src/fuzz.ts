@@ -1,6 +1,7 @@
 /**
- * 對 adapter 送隨機產生的畸形原始請求。不預測每個請求該得到什麼，只檢查
- * 不論輸入多亂都必須成立的規則。FUZZ_RUNS 可加大次數，FUZZ_SEED 可重現。
+ * Sends random malformed raw requests to an adapter. It doesn't predict the result of each request.
+ * It checks only the rules that must hold for any input. FUZZ_RUNS sets the number of cases, and
+ * FUZZ_SEED repeats a run.
  */
 import assert from "node:assert/strict";
 import { connect } from "node:net";
@@ -11,7 +12,8 @@ import type { Case, CreateServer } from "./index.ts";
 
 const runs = Number(process.env.FUZZ_RUNS ?? 400);
 const seed = process.env.FUZZ_SEED === undefined ? undefined : Number(process.env.FUZZ_SEED);
-// 超過這個時間沒有任何回應就放棄。框架不完整的請求本來就可能沒有回應，不必久等。
+// Give up if there's no response in this time. A request with incomplete framing might never get
+// one, so don't wait long.
 const patience = 1000;
 const incompletePatience = 200;
 
@@ -22,17 +24,17 @@ interface Raw {
   hosts: string[];
   headers: string[];
   body: string;
-  /** 請求的框架是完整的，伺服器沒有理由等下去。 */
+  /** The framing of the request is complete, so the server has no reason to keep waiting. */
   complete: boolean;
 }
 
 const pick = <T>(...values: T[]) => fc.constantFrom(...values);
-/** 合法值出現得夠多，請求才走得到 app。 */
+/** Valid values have to be common enough for requests to reach the app. */
 const mostly = (good: fc.Arbitrary<string>, bad: fc.Arbitrary<string>) =>
   fc.oneof({ weight: 8, arbitrary: good }, { weight: 1, arbitrary: bad });
 const join = (pieces: fc.Arbitrary<string>, max: number) =>
   fc.array(pieces, { maxLength: max }).map((list) => list.join(""));
-/** 任意的單一位元組，不含換行。 */
+/** Any single byte except line breaks. */
 const byte = fc
   .nat(255)
   .filter((n) => n !== 10 && n !== 13)
@@ -114,24 +116,24 @@ const extraHeader = fc.oneof(
   fc.constant(Array.from({ length: 300 }, (_, i) => `x-${i}: 1`).join("\r\n")),
 );
 
-// body 裡藏一個請求。框架解讀錯誤時，它會被當成下一個請求。
+// A request hidden in the body. If the framing is misread, it's taken for the next request.
 const hidden = "GET /smuggled HTTP/1.1\r\nHost: localhost\r\n\r\n";
 const payload = fc.oneof(pick("", "a", "soy", hidden), join(byte, 40));
 
 const framing = fc.oneof(
-  // 正確的 Content-Length
+  // Correct Content-Length
   payload.map((body) => ({
     headers: [`content-length: ${Buffer.byteLength(body, "latin1")}`],
     body,
     complete: true,
   })),
-  // 正確的 chunked
+  // Correct chunked encoding
   payload.map((body) => ({
     headers: ["transfer-encoding: chunked"],
     body: `${body ? `${Buffer.byteLength(body, "latin1").toString(16)}\r\n${body}\r\n` : ""}0\r\n\r\n`,
     complete: true,
   })),
-  // 互相矛盾或寫壞的框架
+  // Contradictory or broken framing
   fc.record({
     headers: fc.array(
       pick(
@@ -182,14 +184,14 @@ const serialize = (raw: Raw, id: number) =>
     `${raw.method} ${raw.target} ${raw.version}`,
     ...raw.hosts.map((value) => `Host: ${value}`),
     "Connection: close",
-    // 用來認出 app 收到的是哪一個請求。
+    // Identifies which request the app received.
     `x-fuzz: ${id}`,
     ...raw.headers,
     "",
     raw.body,
   ].join("\r\n");
 
-/** 回傳伺服器送回的內容。closed 是伺服器自己關閉了連線。 */
+/** Returns what the server sent back. `closed` means the server closed the connection. */
 function send(
   server: Server,
   text: string,
@@ -209,13 +211,16 @@ function send(
     socket.on("data", (chunk) => {
       data += chunk.toString("latin1");
     });
-    // 伺服器可能在我們還沒寫完時就重置連線。
+    // The server might reset the connection before we've finished writing.
     socket.on("error", () => done(true));
     socket.on("close", () => done(true));
   });
 }
 
-/** app 應該看到的路徑。非 ASCII 的位元組有的運行時拒絕，放行的話照 UTF-8 解讀。 */
+/**
+ * The path the app should see. Some runtimes reject bytes that aren't ASCII. The others read them
+ * as UTF-8.
+ */
 function expectedPath(target: string): string {
   return new URL(`http://x${Buffer.from(target, "latin1").toString("utf8")}`).pathname;
 }
@@ -269,7 +274,7 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
         if (data !== "") {
           const status = /^HTTP\/1\.[01] (\d{3})/.exec(data)?.[1];
           assert.ok(status, `回應不是 HTTP：${JSON.stringify(data.slice(0, 80))}`);
-          // 501 是不支援的方法，505 是不支援的版本。
+          // 501 is for an unsupported method, and 505 for an unsupported version.
           assert.ok(
             Number(status) < 500 || status === "501" || status === "505",
             `狀態碼 ${status}`,
@@ -287,8 +292,9 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
           count.reached++;
           const url = new URL(call.url);
           assert.equal(url.protocol, "http:");
-          // app 看到的路徑只能由請求行決定，Host 不能影響它。
-          // 完整網址形式（http://主機/路徑）Node 拒絕，Bun 用自己的規則取路徑，不比對。
+          // Only the request line may decide the path that the app sees, never the Host. For a
+          // complete URL (http://host/path), Node.js returns 400 and Bun derives the path by its
+          // own rules, so that form isn't compared.
           if (raw.target.startsWith("/")) {
             assert.equal(url.pathname, expectedPath(raw.target), "路徑被改變");
           }
@@ -303,7 +309,7 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
       }),
       { numRuns: runs, ...(seed === undefined ? {} : { seed }) },
     );
-    // 大多在解析階段就被擋掉的話，這個測試等於沒測到東西。
+    // If most requests were already rejected during parsing, this test would prove nothing.
     assert.ok(
       count.reached > count.sent / 20,
       `到達 app 的請求太少：${count.reached}/${count.sent}`,

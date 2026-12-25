@@ -16,7 +16,7 @@ test("同一份 app 在 Node.js 上執行", async () => {
     expect(await greeting.text()).toBe("hello, soy (1)");
     expect(await echo(url, "hi")).toBe("hi");
 
-    // Windows 無法從外部送 SIGTERM。
+    // On Windows, a parent process can't send SIGTERM.
     if (process.platform !== "win32") {
       child.kill("SIGTERM");
       expect(await child.exited).toBe(0);

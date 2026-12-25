@@ -1,5 +1,5 @@
-// 型別定義取自 Standard Schema 規格 (https://standardschema.dev)。
-// 規格允許直接複製，core 因此不需要相依它的套件。
+// Types from the Standard Schema specification (https://standardschema.dev). It allows copying
+// them, so core doesn't need to depend on its package.
 
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
   readonly "~standard": {

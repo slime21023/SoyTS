@@ -1,4 +1,4 @@
-/** 測試用的 Worker。行為要和 @soyts/conformance 的 WebSocket 案例一致。 */
+/** A Worker for tests. It has to behave like the WebSocket cases in @soyts/conformance expect. */
 import {
   behindProxy,
   createApp,
@@ -29,7 +29,7 @@ const text: StandardSchemaV1<string> = {
 };
 const Notices = events({ notice: text });
 
-// 測試只讀得到 stdout，而 console.error 寫到 stderr。
+// The tests can read only stdout, and console.error writes to stderr.
 const logger: Logger = {
   info: console.log,
   warn: console.log,
@@ -57,7 +57,7 @@ const app = createApp(
     socket("/small", { maxMessageBytes: 10 }).handle(async (c) => {
       for await (const _ of c.socket);
     }),
-    // 不讀訊息，等到連線因為積太多而關閉。
+    // Never reads messages, so the connection closes when too many pile up.
     socket("/slow", { maxMessageBytes: 1000 }).handle(async (c) => {
       while (!c.signal.aborted) await sleep(10);
     }),
@@ -72,7 +72,7 @@ const app = createApp(
       try {
         for await (const _ of c.socket);
       } finally {
-        // 斷線後的收尾也可以等待。
+        // Cleanup after a disconnect can wait for things too.
         await sleep(200);
         await c.socket.send("too late");
         console.log(`cleaned ${new URL(c.request.url).search} ${c.signal.aborted}`);

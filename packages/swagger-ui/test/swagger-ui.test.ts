@@ -37,6 +37,6 @@ test("文件的內容不會變成 HTML 或程式碼", async () => {
   expect(bold).toBe(0);
   expect(scripts).toHaveLength(3);
   expect(JSON.parse(scripts[0]?.join("") ?? "")).toEqual(document);
-  // 未跳脫的 <!-- 會讓瀏覽器找不到 script 的結尾。
+  // With an unescaped <!--, browsers can't find the end of the script.
   expect(html.slice(html.indexOf("<body>"))).not.toContain("<!--");
 });

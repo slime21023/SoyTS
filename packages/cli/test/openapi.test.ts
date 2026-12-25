@@ -14,7 +14,7 @@ afterAll(async () => {
 
 const at = (name: string) => join(directory, name);
 const exporting = (title: string) =>
-  // 留著計時器也要能結束。
+  // It has to exit even if a timer is left.
   `setInterval(() => {}, 1000);\nexport default { info: { title: "${title}" } };\n`;
 
 test("寫出同名的 .json，內容相同時不重寫，check 只比對", async () => {

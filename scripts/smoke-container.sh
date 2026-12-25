@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 建置範例映像，實際啟動、送 SIGTERM，確認延遲期間仍在服務並正常結束。
+# Builds the example image, starts it, sends SIGTERM, and checks that it keeps serving during the
+# delay and exits cleanly.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -1,4 +1,7 @@
-/** WebSocket 的行為。用戶端是各運行時內建的 WebSocket，握手的細節用原始的連線檢查。 */
+/**
+ * WebSocket behavior. The client is the WebSocket built into each runtime. Raw connections check
+ * the details of the handshake.
+ */
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, type Socket as NetSocket } from "node:net";
@@ -34,7 +37,7 @@ async function serving(
 
 type Data = string | Uint8Array<ArrayBuffer>;
 
-/** 連線成功後回傳的用戶端。 */
+/** A connected client. */
 export async function dial(server: Pick<Server, "url">, path: string) {
   const url = new URL(path, server.url);
   url.protocol = "ws:";
@@ -56,7 +59,7 @@ export async function dial(server: Pick<Server, "url">, path: string) {
       ws.addEventListener("error", () => reject(new Error("無法連線")));
     }),
   );
-  /** 等到收滿 count 則訊息。 */
+  /** Waits for `count` messages. */
   const receive = (count: number) =>
     within(
       5000,
@@ -72,7 +75,7 @@ export async function dial(server: Pick<Server, "url">, path: string) {
   return { send: (data: Data) => ws.send(data), close: () => ws.close(), receive, closed };
 }
 
-/** 送出原始的握手，回傳連線和回應的開頭。 */
+/** Sends a raw handshake, and returns the connection and the start of the response. */
 export async function handshake(
   server: Pick<Server, "url">,
   path: string,
@@ -137,7 +140,7 @@ export const socketCases: Case[] = [
         const attempt = async (path: string, headers?: Record<string, string>) => {
           const { connection, status, head } = await handshake(server, path, headers);
           connection.destroy();
-          // 每個回應都有，包含 101。
+          // Every response has it, including a 101.
           assert.match(head, /\r\nx-request-id: \S+\r\n/);
           return status;
         };
@@ -147,7 +150,7 @@ export const socketCases: Case[] = [
         assert.equal(await attempt("/ws/echo?token", { origin: "https://evil.test" }), 403);
         assert.equal(await attempt("/ws/echo?token", { "sec-websocket-key": "x" }), 400);
         assert.equal(await attempt("/nothing"), 404);
-        // 一般路由忽略升級要求。
+        // Normal routes ignore a request to upgrade.
         assert.equal(await attempt("/"), 200);
         assert.equal(await attempt("/", { upgrade: "h2c" }), 200);
         assert.equal((await fetch(new URL("/ws/echo?token", server.url))).status, 426);

@@ -1,7 +1,7 @@
 import { HttpError, ValidationError, type ValidationIssue } from "../request/errors.ts";
 import type { InferOutput, SchemaIssue, StandardSchemaV1 } from "./standard-schema.ts";
 
-/** 用 schema 驗證一個值。失敗時丟出 ValidationError。 */
+/** Validates a value. Throws a ValidationError if it doesn't match the schema. */
 export async function validate<S extends StandardSchemaV1>(
   schema: S,
   value: unknown,
@@ -11,18 +11,14 @@ export async function validate<S extends StandardSchemaV1>(
   throw new ValidationError(result.issues.map(describe));
 }
 
-/** 讀取並驗證 JSON body，加進 c.body。大小上限由路由的 maxBodyBytes 決定。 */
+/** Implements `.body`. */
 export function body<S extends StandardSchemaV1>(schema: S) {
   return async function body(c: { request: Request }): Promise<{ body: InferOutput<S> }> {
     return { body: await validate(schema, await readJson(c.request)) };
   };
 }
 
-/**
- * 讀取並驗證表單，加進 c.form。接受 multipart/form-data 和 application/x-www-form-urlencoded。
- * 欄位是字串或 File，重複出現的名稱會是陣列。
- * 整個 body 會留在記憶體裡，大小上限由路由的 maxBodyBytes 決定。
- */
+/** Implements `.form`. */
 export function form<S extends StandardSchemaV1>(schema: S) {
   return async function form(c: { request: Request }): Promise<{ form: InferOutput<S> }> {
     return { form: await validate(schema, toFields(await readForm(c.request))) };
@@ -31,10 +27,7 @@ export function form<S extends StandardSchemaV1>(schema: S) {
 
 const mediaRange = /^(\*\/\*|[\w.+-]+\/(\*|[\w.+-]+))$/;
 
-/**
- * 檢查 Content-Type，把還沒讀取的 body 加進 c.stream。內容不會留在記憶體裡。
- * types 可以用 `image/*` 或 `*\/*`。
- */
+/** Implements `.stream`. */
 export function stream(types: readonly string[]) {
   if (types.length === 0) throw new TypeError("stream 至少要寫一種 Content-Type");
   for (const type of types) {
@@ -54,7 +47,7 @@ export function stream(types: readonly string[]) {
   };
 }
 
-/** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
+/** Implements `.query`. */
 export function query<S extends StandardSchemaV1>(schema: S) {
   return async function query(c: { request: Request }): Promise<{ query: InferOutput<S> }> {
     const { searchParams } = new URL(c.request.url);
@@ -62,21 +55,21 @@ export function query<S extends StandardSchemaV1>(schema: S) {
   };
 }
 
-/** 驗證路徑參數，加進 c.pathParams。c.params 仍是原本的字串。 */
+/** Implements `.pathParams`. */
 export function pathParams<S extends StandardSchemaV1>(schema: S) {
   return async function pathParams(c: { params: object }): Promise<{ pathParams: InferOutput<S> }> {
     return { pathParams: await validate(schema, c.params) };
   };
 }
 
-/** 驗證請求的 header，加進 c.headers。名稱一律是小寫，重複出現的值會以逗號合併。 */
+/** Implements `.headers`. */
 export function headers<S extends StandardSchemaV1>(schema: S) {
   return async function headers(c: { request: Request }): Promise<{ headers: InferOutput<S> }> {
     return { headers: await validate(schema, Object.fromEntries(c.request.headers)) };
   };
 }
 
-/** 驗證 cookie，加進 c.cookies。重複出現的名稱取第一個。 */
+/** Implements `.cookies`. */
 export function cookies<S extends StandardSchemaV1>(schema: S) {
   return async function cookies(c: { request: Request }): Promise<{ cookies: InferOutput<S> }> {
     return { cookies: await validate(schema, parseCookies(c.request.headers.get("cookie") ?? "")) };
@@ -93,7 +86,10 @@ function describe({ message, path = [] }: SchemaIssue): ValidationIssue {
   };
 }
 
-/** 只出現一次的名稱是單一的值，重複的是陣列。只掃一次，欄位再多也不會變慢。 */
+/**
+ * A name that appears once has a single value, and a repeated one has an array. It takes one pass,
+ * so many fields don't make it slow.
+ */
 function toFields<T>(entries: Iterable<[string, T]>): Record<string, T | T[]> {
   const fields = new Map<string, T[]>();
   for (const [name, value] of entries) {
@@ -106,7 +102,7 @@ function toFields<T>(entries: Iterable<[string, T]>): Record<string, T | T[]> {
   );
 }
 
-/** 瀏覽器把路徑最明確的 cookie 放在前面，所以名稱重複時取第一個。 */
+/** Browsers put the cookie with the most specific path first, so the first one counts. */
 function parseCookies(header: string): Record<string, string> {
   const found = new Map<string, string>();
   for (const pair of header.split(";")) {
@@ -121,7 +117,7 @@ function parseCookies(header: string): Record<string, string> {
   return Object.fromEntries(found);
 }
 
-/** 規格沒有規定 cookie 的編碼。不是 URL 編碼的值就維持原樣。 */
+/** No specification says how cookies are encoded. A value that isn't URL-encoded stays as it is. */
 function decodeCookie(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -139,7 +135,7 @@ const urlencoded = "application/x-www-form-urlencoded";
 
 async function readForm(request: Request): Promise<[string, string | File][]> {
   const mediaType = mediaTypeOf(request);
-  // 任何文字都能解析，沒有格式錯誤。
+  // Any text can be parsed, so this can't fail.
   if (mediaType === urlencoded) return [...new URLSearchParams(await request.text())];
   if (mediaType !== multipart) {
     throw new HttpError(415, { detail: `Content-Type 必須是 ${multipart} 或 ${urlencoded}` });
@@ -148,11 +144,12 @@ async function readForm(request: Request): Promise<[string, string | File][]> {
   try {
     data = await request.formData();
   } catch (cause) {
-    // 超過上限和用戶端斷線的錯誤來自 limitStream，其他的才是格式錯誤。
+    // limitStream throws an HttpError for a body that's too large or incomplete. Anything else is a
+    // malformed form.
     if (cause instanceof HttpError) throw cause;
     throw new HttpError(400, { detail: "multipart/form-data 格式錯誤", cause });
   }
-  // 沒有選檔案的欄位，瀏覽器會送出沒有名稱的空檔案。當成沒有這個欄位。
+  // For an empty file field, browsers send an empty file without a name. Treat it as missing.
   return [...data].filter(([, value]) => typeof value === "string" || value.name || value.size > 0);
 }
 

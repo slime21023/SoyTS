@@ -3,7 +3,7 @@ import { createBasicApp } from "./app.ts";
 import { ConfigSchema } from "./config.ts";
 import { memoryCounter } from "./visits.ts";
 
-// 這類工作每個副本都執行的話會重複寄送，所以要能用設定關掉。
+// Every replica would send the report, so configuration can turn it off.
 const dailyReport = (logger: Logger): Job => ({
   name: "每日報表",
   cron: "0 0 * * *",
@@ -15,7 +15,7 @@ export const basicService = (async ({ env, logger }) => {
   const counter = memoryCounter();
   return {
     app: createBasicApp({ greeting: config.GREETING, counter, logger }),
-    // 依啟動順序排列，關閉時反向。
+    // Started in order and stopped in reverse.
     parts: [counter],
     jobs: config.RUN_JOBS ? [dailyReport(logger)] : [],
     port: config.PORT,

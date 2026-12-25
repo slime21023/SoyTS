@@ -22,8 +22,9 @@ import {
 } from "@soyts/core/host";
 
 /**
- * body 沒讀完時，Bun 會一直占著連線，server.stop() 也就等不到結束。
- * 請 Bun 回應完就關閉連線。不代為讀取 body，避免吃掉 app 正在轉送的資料。
+ * If a body isn't read to the end, Bun keeps the connection busy, and server.stop() never finishes.
+ * This asks Bun to close the connection after the response. Reading the body here instead could
+ * take data that the app is still forwarding.
  */
 function closeIfBodyUnread(request: Request, response: Response): Response {
   if (request.body === null || (request.bodyUsed && response.status < 400)) return response;
@@ -36,22 +37,25 @@ function closeIfBodyUnread(request: Request, response: Response): Response {
   });
 }
 
-/** Host 不合法時，Bun 給的 request.url 不是完整網址。 */
+/** With an invalid Host, Bun's request.url isn't a complete URL. */
 function isValid(request: Request): boolean {
   const host = request.headers.get("host");
   return (host === null || isValidHost(host)) && URL.canParse(request.url);
 }
 
-// 連線閒置超過這個秒數就關閉。
+// Connections that are idle for this long are closed.
 const idleSeconds = 10;
 
-/** WebSocket 安靜這麼久就斷線。Bun 會先送 ping，用戶端還在就會回覆。 */
+/**
+ * Disconnects a WebSocket that has been quiet for this long. Bun sends a ping first, and a client
+ * that's still there answers it.
+ */
 const socketIdleSeconds = 30;
 
 interface SocketData {
   open: Accept["open"];
   receiver?: Receiver;
-  /** 等緩衝區清空的 send()。 */
+  /** Calls to send() that wait for the buffer to drain. */
   waiting: (() => void)[];
 }
 
@@ -61,16 +65,16 @@ const release = ({ waiting }: SocketData) => {
 
 const websocket: Bun.WebSocketHandler<SocketData> = {
   idleTimeout: socketIdleSeconds,
-  // 每條路由更小的上限由 core 檢查。
+  // core checks the smaller limit of each route.
   maxPayloadLength: maxSocketBytes,
   backpressureLimit: maxSocketBytes,
-  // 預設是默默丟掉訊息。
+  // By default, Bun silently drops messages.
   closeOnBackpressureLimit: true,
   open(ws) {
     ws.binaryType = "uint8array";
     ws.data.receiver = ws.data.open({
       send(message) {
-        // -1 代表已經排進緩衝區，但用戶端來不及收。
+        // -1 means the message is in the buffer, but the client can't keep up.
         if (ws.send(message) !== -1) return;
         return new Promise((resolve) => void ws.data.waiting.push(resolve));
       },
@@ -88,15 +92,17 @@ const websocket: Bun.WebSocketHandler<SocketData> = {
 };
 
 /**
- * Bun 把安靜的串流也當成閒置。回應送完之前持續延長時限，
- * 送完後就不再延長，連線照常在閒置後關閉。
+ * Bun treats a quiet stream as idle. This extends the time limit until the response has been sent.
+ * After that, the connection closes when it's idle, as usual.
  */
 function createKeepAlive() {
   let fresh: Request[] = [];
   const sending = new Set<Request>();
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  /** 回應送完或連線關閉後，Bun 不再提供位址。 */
+  /**
+   * Bun no longer returns an address once the response has been sent or the connection has closed.
+   */
   const isSending = (server: Bun.Server<SocketData>, request: Request) =>
     server.requestIP(request) !== null;
 
@@ -110,9 +116,10 @@ function createKeepAlive() {
     timer = undefined;
   }
 
-  /** 開始送出回應時呼叫。 */
+  /** Call it when a response starts. */
   return (server: Bun.Server<SocketData>, request: Request) => {
-    // 多數回應立刻送完，下一輪事件迴圈還在送的才需要追蹤。
+    // Most responses are sent at once. Only those still going in the next turn of the event loop
+    // need tracking.
     if (fresh.push(request) > 1) return;
     setImmediate(() => {
       const batch = fresh;
@@ -131,14 +138,14 @@ export function createServer(app: App, options: ServeOptions): Server {
   let closing = new AbortController();
   let server: Bun.Server<SocketData> | undefined;
 
-  /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
+  /** The app might not come from createApp, so errors have to be caught here too. */
   async function respond(request: Request, connection: Connection): Promise<Response> {
     if (unsupportedMethods.has(request.method)) return toProblemResponse(new HttpError(501));
     if (!isValid(request)) return toProblemResponse(new HttpError(400));
     try {
       return await serve(app, request, connection);
     } catch (error) {
-      // 用戶端中斷造成的錯誤不是伺服器的問題。
+      // Errors from a client that disconnected aren't the server's fault.
       if (!request.signal.aborted) logger.error("請求處理失敗", { error, method: request.method });
       return toProblemResponse(error);
     }
@@ -157,10 +164,12 @@ export function createServer(app: App, options: ServeOptions): Server {
         port: options.port,
         ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
         idleTimeout: idleSeconds,
-        // Bun 預設超過 128 MB 就自己回 413，路由放寬的 maxBodyBytes 會沒有作用。上限由 app 控制。
+        // By default, Bun itself returns 413 above 128 MB, whatever maxBodyBytes a route allows.
+        // The app controls the limit instead.
         maxRequestBodySize: Number.POSITIVE_INFINITY,
         fetch: async (request, self) => {
-          // 否則執行超過閒置秒數的 handler 會被直接斷線。時限由 app 控制。
+          // Without this, Bun disconnects a handler that runs longer than the idle limit. The app
+          // controls the time limit instead.
           self.timeout(request, 0);
           let upgraded = false;
           const upgrade = ({ headers, open }: Accept) => {
@@ -174,11 +183,11 @@ export function createServer(app: App, options: ServeOptions): Server {
               shutdown: closing.signal,
               upgrade: isWebSocketRequest(request) ? upgrade : undefined,
             });
-            // 已經升級，Bun 規定不可以再回傳 Response。
+            // After an upgrade, Bun doesn't allow a Response.
             if (upgraded) return undefined as unknown as Response;
             return closeIfBodyUnread(request, response);
           } finally {
-            // 一定要改回來，否則回應完的閒置連線永遠不會關閉。
+            // Without this, idle connections would never close after the response.
             if (!upgraded) {
               self.timeout(request, idleSeconds);
               keepAlive(self, request);
@@ -216,6 +225,6 @@ const host: Host = {
   exit: (code) => process.exit(code),
 };
 
-/** 啟動服務，收到 SIGINT 或 SIGTERM 後平順關閉並結束程序。 */
+/** Starts a service, and shuts it down cleanly and exits on SIGINT or SIGTERM. */
 export const run = (define: DefineService, options?: RunOptions): Promise<void> =>
   runOn(host, define, options);

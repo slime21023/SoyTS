@@ -1,4 +1,4 @@
-/** 送一則訊息給 `/echo`，回傳收到的回覆。 */
+/** Sends a message to `/echo` and returns the reply. */
 export function echo(url: string, message: string): Promise<unknown> {
   const ws = new WebSocket(new URL("/echo", url.replace(/^http/, "ws")));
   return new Promise((resolve, reject) => {

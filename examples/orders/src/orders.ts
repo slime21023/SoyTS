@@ -8,12 +8,12 @@ export const NewOrder = v.object({
   quantity: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)),
 });
 
-/** CSV 檔，每行是「品項,數量」。 */
+/** A CSV file with an item and a quantity on each line. */
 export const OrderImport = v.object({
   file: v.pipe(v.file(), v.maxSize(64 * 1024)),
 });
 
-/** 回應裡的訂單。 */
+/** The order as clients see it. */
 export const OrderView = v.object({
   id: v.string(),
   userId: v.string(),
@@ -22,10 +22,10 @@ export const OrderView = v.object({
   status: v.picklist(["open", "cancelled"]),
 });
 
-/** 訂單的即時狀態。 */
+/** Live status of an order. */
 export const OrderEvents = events({ order: OrderView });
 
-/** 409 的額外欄位，也就是 HttpError 的 extensions。 */
+/** Extra fields of a 409, which are the `extensions` of the HttpError. */
 export const OrderConflict = v.pipe(
   v.object({ currentStatus: OrderView.entries.status }),
   v.description("訂單狀態不允許這個操作"),
@@ -33,7 +33,7 @@ export const OrderConflict = v.pipe(
 
 const { get, post } = routes<SignedIn>();
 
-// 一般物件，用展開共用。
+// A plain object, shared by spreading it.
 const ownOrder = { 200: OrderView, 404: "找不到訂單，或訂單不屬於你" };
 
 export function orderRoutes(db: Database) {
@@ -61,7 +61,8 @@ export function orderRoutes(db: Database) {
         OrderEvents.respond(c, async function* () {
           for await (const order of db.watchOrder(c.order.id, c.signal)) {
             yield { event: "order", data: order };
-            // 取消後不會再改變。用戶端收到就關閉，否則會自動重新連線。
+            // A cancelled order never changes again. The client closes the stream when it gets this
+            // event. Otherwise, it would connect again.
             if (order.status === "cancelled") return;
           }
         }),
@@ -78,7 +79,7 @@ export async function createOrder(c: { user: User; tx: Tx; body: v.InferOutput<t
   return reply(201, order);
 }
 
-/** 有一行不合規就整批拒絕。 */
+/** Rejects the whole file if one line is invalid. */
 export async function importOrders(c: {
   user: User;
   tx: Tx;

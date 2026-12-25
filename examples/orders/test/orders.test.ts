@@ -127,7 +127,7 @@ test("管理員區域的權限", async () => {
   expect((await call("GET", "/admin/orders", ann)).status).toBe(403);
   expect((await call("GET", "/admin/orders", root)).status).toBe(200);
   expect((await call("GET", "/admin/login")).status).toBe(200);
-  // 前綴底下不存在的路徑也先驗證身分。
+  // A path that doesn't exist under the prefix also needs sign-in.
   expect((await call("GET", "/admin/nothing")).status).toBe(401);
 });
 

@@ -18,7 +18,7 @@ describe.each([
       stdout: "pipe",
       stderr: "inherit",
     });
-    // 第一行是「服務已啟動」。
+    // The first line says that the service is up.
     const { value } = await child.stdout.getReader().read();
     const { url } = JSON.parse(new TextDecoder().decode(value)) as { url: string };
     server = { url: new URL(url) };

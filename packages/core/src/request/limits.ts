@@ -1,15 +1,17 @@
 import { HttpError } from "./errors.ts";
 
 export interface Limits {
-  /** 請求 body 的位元組上限。Infinity 代表不限制。 */
+  /** Largest request body in bytes. Defaults to 1 MiB. Infinity means no limit. */
   maxBodyBytes: number;
-  /** 路由 middleware 與 handler 要在這段時間內回應。Infinity 代表不限制。 */
+  /**
+   * Time the steps and handler have to respond. Defaults to 30 seconds. Infinity means no limit.
+   */
   timeoutMs: number;
 }
 
 export const defaultLimits: Limits = { maxBodyBytes: 1024 * 1024, timeoutMs: 30_000 };
 
-// setTimeout 的上限。超過會立刻觸發。
+// The maximum of setTimeout. Anything longer fires at once.
 const maxTimeoutMs = 2 ** 31 - 1;
 
 export function assertLimits({ maxBodyBytes, timeoutMs }: Limits): void {
@@ -24,12 +26,13 @@ export function bodyTooLarge(maxBytes: number): HttpError {
 }
 
 /**
- * 回傳套上限制的請求：讀 body 超過上限時丟出 413，逾時時中止 signal。
- * 用完要呼叫 clear() 停掉計時器。
+ * Returns the request with its limits: reading a body that's too large throws a 413, and a timeout
+ * aborts the signal. Call clear() at the end to stop the timer.
  */
 export function limitRequest(request: Request, { maxBodyBytes, timeoutMs }: Limits) {
   const deadline = new AbortController();
-  // 不用 AbortSignal.any：在 Node 上每個請求都建立一個，吞吐量會少約兩成。
+  // Not AbortSignal.any, because creating one per request costs about 20% of the throughput on
+  // Node.js.
   const combined = new AbortController();
   const follow = () => combined.abort(request.signal.reason);
   if (request.signal.aborted) follow();
@@ -54,14 +57,17 @@ export function limitRequest(request: Request, { maxBodyBytes, timeoutMs }: Limi
   return {
     request: new Request(request.url, init),
     signal: combined.signal,
-    /** 中止 signal。已經中止就沒有作用。 */
+    /** Aborts the signal. Does nothing if it has already aborted. */
     abort: (reason: unknown) => combined.abort(reason),
     deadline: deadline.signal,
     clear: () => clearTimeout(timer),
   };
 }
 
-/** 邊讀邊計算大小，不信任 Content-Length。有人讀才向來源要資料。 */
+/**
+ * Counts the size while reading and doesn't trust Content-Length. It asks the source for data only
+ * when someone reads.
+ */
 function limitStream(request: Request, maxBytes: number): ReadableStream<Uint8Array> {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let size = 0;
@@ -69,13 +75,14 @@ function limitStream(request: Request, maxBytes: number): ReadableStream<Uint8Ar
     {
       async pull(controller) {
         reader ??= (request.body as ReadableStream<Uint8Array>).getReader();
-        // 讀不到是因為用戶端沒把 body 送完整（斷線或格式錯誤），不是伺服器的錯誤。
+        // Reading fails because the client didn't send a complete body, through a disconnect or bad
+        // framing. That isn't the server's fault.
         const { done, value } = await reader.read().catch((cause) => {
           throw new HttpError(400, { detail: "請求的 body 不完整", cause });
         });
         if (done) return controller.close();
         size += value.byteLength;
-        // 不呼叫 cancel()：有些運行時會直接斷線，用戶端就收不到 413。
+        // Don't call cancel(). Some runtimes would disconnect, and the client wouldn't get the 413.
         if (size > maxBytes) return controller.error(bodyTooLarge(maxBytes));
         controller.enqueue(value);
       },
@@ -85,16 +92,18 @@ function limitStream(request: Request, maxBytes: number): ReadableStream<Uint8Ar
 }
 
 /**
- * 用戶端是否在時限之前就離線。逾時的理由是 HttpError，以先發生的為準。
- * 這時候的失敗沒有人在等，不算伺服器錯誤。
+ * Whether the client disconnected before the time limit. A timeout has an HttpError as its reason,
+ * and whichever came first counts. Nobody is waiting for the response then, so a failure isn't a
+ * server error.
  */
 export function clientGone(signal: AbortSignal): boolean {
   return signal.aborted && !(signal.reason instanceof HttpError);
 }
 
 /**
- * 等 work 完成，signal 中止就放棄等待。work 本身不會被停止。
- * yieldFirst 讓中止後多等一輪事件迴圈，work 能在這之內結束就用它的結果。
+ * Waits for `work`, but gives up when the signal aborts. The work itself isn't stopped. With
+ * `yieldFirst`, it waits one more turn of the event loop after the abort and uses the result if the
+ * work finishes in that time.
  */
 export function until<T>(
   work: () => Promise<T>,
@@ -106,7 +115,7 @@ export function until<T>(
     const abort = () => (yieldFirst ? void setTimeout(giveUp, 0) : giveUp());
     if (signal.aborted) abort();
     else signal.addEventListener("abort", abort, { once: true });
-    // 已經中止就不再開始新的工作，除非呼叫端要讓它先跑一輪。
+    // Don't start new work after an abort, unless the caller wants it to have one turn.
     if (signal.aborted && !yieldFirst) return;
     work()
       .then(resolve, reject)

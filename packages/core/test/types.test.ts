@@ -89,7 +89,7 @@ test("每個請求有自己的 c", async () => {
 
 const named = {} as StandardSchemaV1<{ name: string }>;
 
-// 以下只做型別檢查，不會執行。每個 @ts-expect-error 代表應該編譯失敗的寫法。
+// Only for type checks. This never runs. Each @ts-expect-error marks code that must not compile.
 const schema: StandardSchemaV1<unknown, { name: string }> = {
   "~standard": {
     version: 1,
@@ -100,7 +100,7 @@ const schema: StandardSchemaV1<unknown, { name: string }> = {
 
 const mine = [signedIn.get("/mine").handle((c) => Response.json(c.user.id))];
 const nameOnly = (c: { body: { name: string }; tx: Tx }) => new Response(c.body.name);
-/** 使用者自己寫的泛型工廠。 */
+/** A generic factory that a user might write. */
 const parsed =
   <S extends StandardSchemaV1<unknown, unknown>>(_schema: S) =>
   (_c: object) => ({
@@ -119,10 +119,10 @@ export function typeChecks() {
   get("/b/:id").handle((c) => Response.json([c.params.id, c.requestId, c.route]));
   group("/c", [requireUser], mine);
   group("/c", [requireUser], { mine: mine[0] as (typeof mine)[number] });
-  // handler 另外宣告時，工廠仍可以直接寫在步驟裡。
+  // With a separate handler, factories can still be called right in the steps.
   post("/d").body(schema).wrap(transaction).handle(nameOnly);
   post("/d").use(parsed(schema)).wrap(transaction).handle(nameOnly);
-  // 內嵌的 guard 不必標註參數型別，也可以不回傳資料。
+  // An inline guard doesn't need a type for its parameter and can return nothing.
   signedIn
     .get("/e")
     .use((c) => ({ upper: c.user.id.toUpperCase() }))
@@ -132,34 +132,34 @@ export function typeChecks() {
     .use((c) => (c.upper ? { found: 1 } : undefined))
     .handle((c) => Response.json([c.upper satisfies string, c.found satisfies number]));
 
-  // @ts-expect-error 沒有 requireUser 就沒有 user
+  // @ts-expect-error there's no user without requireUser
   get("/d").handle((c) => Response.json(c.user));
-  // @ts-expect-error loadPost 需要 user
+  // @ts-expect-error loadPost needs user
   get("/e/:post").use(loadPost);
-  // @ts-expect-error 路徑沒有 loadPost 需要的參數
+  // @ts-expect-error the path lacks the parameter that loadPost needs
   signedIn.get("/e/:other").use(loadPost);
-  // @ts-expect-error 沒有宣告 body
+  // @ts-expect-error body isn't declared
   post("/f").wrap(transaction).handle(nameOnly);
-  // @ts-expect-error 需要的 guard 外層沒有提供
+  // @ts-expect-error no outer group provides the guard it needs
   group("/g", [], mine);
-  // @ts-expect-error 需要的 guard 外層沒有提供
+  // @ts-expect-error no outer group provides the guard it needs
   createApp(mine);
-  // @ts-expect-error pattern 裡沒有 name
+  // @ts-expect-error the pattern has no name
   get("/g/:id").handle((c) => Response.json(c.params.name));
-  // @ts-expect-error 宣告提供 tx，呼叫 next 時就要傳入
+  // @ts-expect-error the wrap declares tx, so next needs it
   get("/h").wrap(wrap<{ tx: Tx }>((_c, next) => next()));
-  // @ts-expect-error 拒絕請求要丟出錯誤
+  // @ts-expect-error a guard throws to reject a request
   get("/i").use(() => new Response("no"));
-  // @ts-expect-error 有時回傳 Response 也不行
+  // @ts-expect-error returning a Response only sometimes isn't allowed either
   get("/i").use((c) => (c.route ? { a: 1 } : new Response("no")));
-  // @ts-expect-error guard 只能回傳物件
+  // @ts-expect-error a guard can return only an object
   get("/i").use(() => false);
-  // @ts-expect-error 不可覆蓋框架的欄位
+  // @ts-expect-error a step can't replace the framework's fields
   get("/i").use(() => ({ params: {} }));
-  // @ts-expect-error 忘了 handle
+  // @ts-expect-error handle is missing
   createApp([get("/j")]);
 
-  // 有 2xx schema 就回傳 reply()，多出的欄位可以交出，送出前會移除。
+  // With a 2xx schema, return reply(). Extra fields are allowed and removed before sending.
   const row = { name: "a", secret: "b" };
   const shared = { 200: named, 404: "找不到" };
   get("/k", { responses: shared }).handle(() => reply(200, row));
@@ -169,12 +169,12 @@ export function typeChecks() {
     return c.requestId ? reply(200, row) : reply(202, row);
   });
   get("/k", { responses: { 200: "CSV 檔" } }).handle(() => new Response("a,b"));
-  // @ts-expect-error 有 schema 就不能自己產生 Response
+  // @ts-expect-error with a schema, a handler can't create a Response
   get("/k", { responses: shared }).handle(() => Response.json(row));
-  // @ts-expect-error 少了 name
+  // @ts-expect-error name is missing
   get("/k", { responses: shared }).handle(() => reply(200, { secret: "b" }));
-  // @ts-expect-error 沒有宣告 201
+  // @ts-expect-error 201 isn't declared
   get("/k", { responses: shared }).handle(() => reply(201, row));
-  // @ts-expect-error 沒有宣告 responses
+  // @ts-expect-error responses isn't declared
   get("/k").handle(() => reply(200, row));
 }

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { main } from "../src/index.ts";
 
-// 放在套件裡才解析得到 @types/bun；不放在 test/ 下，避免被型別檢查掃到。
+// Inside the package, so that @types/bun resolves, but outside test/, so that type checks skip it.
 const root = join(import.meta.dir, "..", ".dev-test");
 let directory: string;
 
@@ -40,7 +40,7 @@ process.on("SIGTERM", () => {
   console.log("closing", message);
   process.exit(0);
 });
-// 測試中途失敗時不要留下程序。
+// Don't leave a process behind if a test fails halfway.
 setTimeout(() => process.exit(1), 60_000).unref();
 console.log("up", server.url.href);
 `,
@@ -58,7 +58,7 @@ function setMessage(expression: string) {
   );
 }
 
-/** 執行 soyts dev，收集輸出。 */
+/** Runs soyts dev and collects its output. */
 function start(args: string[]) {
   const runner = `import { main } from ${JSON.stringify(join(import.meta.dir, "..", "src", "index.ts"))};
 process.exit(await main(${JSON.stringify(["dev", ...args])}));`;
@@ -146,7 +146,8 @@ console.log("up", server.url.href);
     await setMessage('"bad"');
     await waitFor(/無法表達/, mark);
 
-    // --check 也監看 tsconfig 裡的檔案，所以可能先帶著舊文件重啟一次，等文件更新後的那次。
+    // --check also watches the files in tsconfig, so the service might restart once with the old
+    // document. Wait for the restart after the update.
     mark = log.text.length;
     await setMessage('"v2"');
     const updated = await waitFor(/已更新 api\.json[\s\S]*?up (\S+)/, mark);

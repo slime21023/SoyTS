@@ -1,4 +1,4 @@
-// 示範用的簽章 token。正式環境請用成熟的身分驗證方案。
+// Signed tokens for the demo. In production, use an established authentication solution.
 const encoder = new TextEncoder();
 
 export async function hashPassword(password: string): Promise<string> {
@@ -8,7 +8,7 @@ export async function hashPassword(password: string): Promise<string> {
 
 export interface Tokens {
   issue(userId: string): Promise<string>;
-  /** 簽章不符或過期時回傳 undefined。 */
+  /** Returns undefined if the signature is wrong or the token has expired. */
   verify(token: string): Promise<string | undefined>;
 }
 

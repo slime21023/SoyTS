@@ -53,6 +53,6 @@ test("每個 job 都有對應的 cron 觸發", async () => {
   };
   const { jobs } = await basicService({ env: {}, logger: console });
   expect(new Set(triggers.crons)).toEqual(new Set(jobs.map((job) => job.cron)));
-  // Workers 只有 UTC。
+  // Workers supports only UTC.
   expect(jobs.filter((job) => (job.timezone ?? "UTC") !== "UTC")).toEqual([]);
 });

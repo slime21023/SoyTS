@@ -1,4 +1,4 @@
-// biome-ignore-all lint/suspicious/noExplicitAny: 隨機產生的 app 在型別上無法描述
+// biome-ignore-all lint/suspicious/noExplicitAny: types can't describe randomly generated apps
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
@@ -11,7 +11,8 @@ const TIMEOUT = 120_000;
 const join = (segs: string[]) => segs.map((x, i) => (x === ":" ? `/:p${i}` : `/${x}`)).join("");
 const guardIds = fc.uniqueArray(fc.nat(2), { maxLength: 3 });
 
-// 隨機產生 app。shared 代表「同一組 guard 列在多條路由上」，group 代表宣告前綴。
+// Generates random apps. "shared" lists the same guards on several routes, and "group" declares a
+// prefix.
 type Item =
   | { kind: "route"; path: string }
   | { kind: "group" | "shared"; path: string; guards: number[]; items: Item[] };
@@ -49,7 +50,7 @@ test(
         const guards = [0, 1, 2].map((id) => () => void ran.push(id));
         const claims: { prefix: string[]; guards: number[] }[] = [];
         let serial = 0;
-        // 一條路徑上的參數名稱不能重複。
+        // Parameter names in a path have to be unique.
         const rename = (p: string) => p.replace(/:\w+/g, () => `:v${serial++}`);
         const declare = (list: Item[], prefix: string, outer: number[], own: number[]): any[] =>
           list.flatMap((item) => {
@@ -88,7 +89,7 @@ test(
         seen.built++;
         for (const segs of paths) {
           ran = [];
-          // 這些 app 沒有 POST 路由，所以也走到 405。
+          // These apps have no POST routes, so this also covers 405.
           const response = await app.fetch(
             new Request(`http://localhost/${segs.join("/")}`, {
               method: segs.length % 2 ? "GET" : "POST",

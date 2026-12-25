@@ -204,6 +204,6 @@ test("放錯位置時 createApp 報錯", () => {
     "requireToken 前面",
   );
   expect(() => createApp([group("/", [step], [group("/a", [other], [])])])).toThrow("兩個 cors");
-  // 不同前綴可以有不同的設定。
+  // Different prefixes can have different settings.
   createApp([group("/a", [step, requireToken], []), group("/b", [requestLog(), other], [])]);
 });

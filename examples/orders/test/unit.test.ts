@@ -1,4 +1,5 @@
-// 不登入、不組裝 app 的單元測試。存取控制在 orders.test.ts 用完整的 app 測試。
+// Unit tests that don't sign in or assemble the app. orders.test.ts tests access control with the
+// complete app.
 import { expect, test } from "bun:test";
 import { send } from "@soyts/core/testing";
 import { requireAdmin, transactionOn } from "../src/auth.ts";

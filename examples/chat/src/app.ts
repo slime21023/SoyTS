@@ -8,7 +8,8 @@ const RoomId = v.object({ id: v.pipe(v.string(), v.regex(/^[a-z\d-]{1,40}$/)) })
 
 export function createChatApp({ rooms, logger }: { rooms: Rooms; logger: Logger }) {
   const site = [
-    // 範例直接相信 name。正式的服務要在 group 放驗證身分的 guard，改用它的結果。
+    // This example trusts `name`. In a real service, add a guard to the group and use the identity
+    // it returns.
     socket("/rooms/:id", { maxMessageBytes: 4096 })
       .pathParams(RoomId)
       .query(Member)

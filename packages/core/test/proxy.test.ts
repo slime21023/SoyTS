@@ -9,7 +9,7 @@ const app = createApp([
   on("POST")("/*path").handle(async (c) => new Response(await c.request.text())),
 ]);
 
-/** 直接連線的位址固定是 10.0.0.1。 */
+/** The direct connection always comes from 10.0.0.1. */
 async function call(hops: number, headers: Record<string, string>, url = "http://api.test/a") {
   const request = new Request(url, { headers });
   const connection = { ...noConnection, clientAddress: "10.0.0.1" };
@@ -91,7 +91,7 @@ test("hops 是 0 時不採用任何 header，不合法時建立就報錯", async
 });
 
 test("fetch 忽略運行時多傳的參數，沒有 serve 的 app 仍可使用", async () => {
-  // Bun.serve 和 Workers 會傳入第二個參數，不能當成連線資料。
+  // Bun.serve and Workers pass a second argument, which must not be taken for the connection.
   const fetch = app.fetch as (request: Request, extra: unknown) => Promise<Response>;
   const response = await fetch(new Request("http://api.test/a"), { clientAddress: "6.6.6.6" });
   expect(await response.json()).toEqual([null, "http://api.test/a"]);

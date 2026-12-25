@@ -1,12 +1,15 @@
 import { fileURLToPath } from "node:url";
 
-// 在另一個程序執行 app 的程式碼，不受 CLI 自己的模組與狀態影響。
+// Runs the app's code in another process, isolated from the modules and state of the CLI.
 const script = (extension: string) =>
   fileURLToPath(new URL(`./write-openapi${extension}`, import.meta.url));
-// 測試直接執行原始碼，發佈後是編譯好的 .js。
+// Tests run the source directly. The published package has compiled .js files.
 const writer = script(import.meta.url.endsWith(".ts") ? ".ts" : ".js");
 
-/** 產生 OpenAPI 文件。check 為 true 時不寫檔，文件過期就回傳 1。 */
+/**
+ * Generates the OpenAPI document. With `check`, it writes nothing and returns 1 if the file is out
+ * of date.
+ */
 export async function generate(entry: string, { check = false } = {}): Promise<number> {
   if (!(await Bun.file(entry).exists())) {
     console.error(`找不到 ${entry}`);
@@ -18,7 +21,7 @@ export async function generate(entry: string, { check = false } = {}): Promise<n
   return await child.exited;
 }
 
-/** entry 或它匯入的檔案變動時重新產生。 */
+/** Generates the document again when the entry or a file it imports changes. */
 export function watch(entry: string): Bun.Subprocess {
   return Bun.spawn([process.execPath, "--watch", "--no-clear-screen", writer, entry, "watch"], {
     stdio: ["ignore", "inherit", "inherit"],

@@ -1,6 +1,6 @@
 /**
- * 每個 adapter 都要通過的行為。只用 node:assert 與 node:net，
- * 讓 bun test 和 node --test 跑同一份。
+ * What every adapter has to do. It uses only node:assert and node:net, so that bun test and node
+ * --test run the same cases.
  */
 import assert from "node:assert/strict";
 import { connect } from "node:net";
@@ -25,7 +25,7 @@ export type CreateServer = (app: App, options: ServeOptions) => Server;
 
 export interface Case {
   name: string;
-  /** 需要比測試工具預設更久時才設定。 */
+  /** Set only if a case needs longer than the test runner's default. */
   timeoutMs?: number;
   run(createServer: CreateServer): Promise<void>;
 }
@@ -47,7 +47,10 @@ async function serving(
   }
 }
 
-/** fetch() 不能自訂 Host，也會先整理網址，所以直接送原始的請求。回傳整個回應。 */
+/**
+ * fetch() can't set Host and normalizes the URL, so this sends a raw request. Returns the whole
+ * response.
+ */
 function raw(server: Server, text: string, host = "localhost"): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = connect(Number(server.url.port), host, () => socket.write(text));
@@ -67,7 +70,7 @@ const statusOf = (response: string) => response.slice(9, 12);
 const within = <T>(ms: number, work: Promise<T>): Promise<T | "逾時"> =>
   Promise.race([work, new Promise<"逾時">((resolve) => setTimeout(resolve, ms, "逾時").unref())]);
 
-/** 一個不會自己結束的請求。 */
+/** A request that never ends by itself. */
 function pendingApp(handle: (request: Request) => Promise<Response>) {
   const started = Promise.withResolvers<Request>();
   const app: App = {
@@ -79,7 +82,7 @@ function pendingApp(handle: (request: Request) => Promise<Response>) {
   return { app, started: started.promise };
 }
 
-/** 送出第一塊之後就安靜的串流。 */
+/** A stream that goes quiet after its first chunk. */
 function quietStream(options: { next?: Promise<void>; onCancel?: () => void } = {}) {
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -113,7 +116,8 @@ const limited = createApp(
   { logger: silent },
 );
 
-// 分塊傳送沒有 Content-Length，伺服器讀到一半才發現超過上限。
+// Chunked encoding has no Content-Length, so the server finds out halfway that the body is too
+// large.
 function chunked(chunks: number): ReadableStream<Uint8Array> {
   const chunk = new Uint8Array(64 * 1024).fill(97);
   let sent = 0;
@@ -135,7 +139,7 @@ function post(url: URL, body: string | ReadableStream<Uint8Array>) {
   return fetch(url, init);
 }
 
-/** 送出請求的前半段。hangUp 代表送完就斷線。 */
+/** Sends the first part of a request. With `hangUp`, it then disconnects. */
 function partial(server: Server, text: string, hangUp: boolean): Promise<string> {
   return new Promise((resolve) => {
     const socket = connect(Number(server.url.port), "localhost", () => socket.write(text));
@@ -235,7 +239,7 @@ export const cases: readonly Case[] = [
           }),
       ]);
       return serving(createServer, app, async (server) => {
-        // 所有的位元組都會出現，包含換行和零。
+        // Contains every byte, including line breaks and zeros.
         const bytes = Uint8Array.from({ length: 4 * 1024 * 1024 }, (_, i) => i % 251);
         const body = new FormData();
         body.set("note", "備註");
@@ -328,7 +332,7 @@ export const cases: readonly Case[] = [
         declarePost("/", { maxBodyBytes: Number.POSITIVE_INFINITY }).handle(() => new Response()),
       ]);
       return serving(createServer, app, async (server) => {
-        // 只宣告長度，不必真的送出 1 GB。
+        // Only declares the length, without sending 1 GB.
         const head = "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000000000\r\n\r\n";
         assert.equal(statusOf(await partial(server, head, false)), "200");
       });
@@ -400,7 +404,7 @@ export const cases: readonly Case[] = [
         const response = await fetch(server.url, { ...init, body: "hello" });
         const url = server.url.href.replace("http:", "https:");
         assert.deepEqual(await response.json(), ["203.0.113.7", url, "hello"]);
-        // 沒讀完的 body 不能拖住關閉。
+        // An unread body must not hold up stopping.
         const unread = await fetch(new URL("/unread", server.url), {
           ...init,
           body: new Uint8Array(900_000),
@@ -528,7 +532,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    // 比常見的閒置逾時（10 秒左右）更久。
+    // Longer than common idle timeouts of about 10 seconds.
     name: "串流安靜 15 秒也不會斷線",
     timeoutMs: 30_000,
     run: (createServer) => {
@@ -546,7 +550,7 @@ export const cases: readonly Case[] = [
   {
     name: "回應串流到一半用戶端中斷，來源會停止，c.signal 會中止",
     run: async (createServer) => {
-      // 一種等著下一塊，一種因為用戶端沒有在讀而塞住。
+      // One waits for the next chunk. The other is stuck because the client isn't reading.
       for (const endless of [false, true]) {
         const cancelled = Promise.withResolvers<void>();
         const aborted = Promise.withResolvers<void>();
@@ -590,7 +594,7 @@ export const cases: readonly Case[] = [
           ),
       };
       return serving(createServer, app, async (server) => {
-        // 有的運行時直接重置連線，同樣不是正常結束。
+        // Some runtimes reset the connection, which isn't a normal end either.
         const response = await raw(server, request("GET /")).catch(() => "");
         assert.ok(!response.endsWith("0\r\n\r\n"));
       });
@@ -660,7 +664,7 @@ export const cases: readonly Case[] = [
       }),
   },
   {
-    // 沒讀完的 body 若占住連線，stop() 會一直等下去。
+    // If an unread body kept the connection busy, stop() would wait forever.
     name: "body 沒讀完不會拖住關閉",
     run: (createServer) =>
       serving(createServer, limited, async (server) => {
@@ -672,7 +676,8 @@ export const cases: readonly Case[] = [
       }),
   },
   {
-    // 請求處理完之後連線會變成閒置，不能等 keep-alive 逾時才結束。
+    // The connection becomes idle after the request. Stopping must not wait for the keep-alive
+    // timeout.
     name: "有請求處理中時，stop 在請求完成後就結束",
     run: async (createServer) => {
       const gate = Promise.withResolvers<void>();
@@ -762,7 +767,7 @@ export const cases: readonly Case[] = [
         ],
         { logger },
       );
-      // adapter 用同一個 logger，才看得出有沒有重複記錄。
+      // The adapter uses the same logger, which shows whether an error is logged twice.
       await serving(
         createServer,
         app,
@@ -797,14 +802,14 @@ export const cases: readonly Case[] = [
         ),
         get("/download").handle(() => new Response(quietStream({ next: finish.promise }))),
       ]);
-      // 經過 behindProxy 也要收得到。
+      // It has to arrive through behindProxy too.
       const proxied = behindProxy(app, { hops: 1 });
       const headers = { "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
       await serving(createServer, proxied, async (server) => {
         const [sse, download] = await Promise.all(
           ["/events", "/download"].map((path) => fetch(new URL(path, server.url), { headers })),
         );
-        // 等事件送出，確定來源已經在等待。
+        // Wait until the event has been sent, so that the source is waiting.
         await new Promise((resolve) => setTimeout(resolve, 100));
         const stopping = server.stop();
         const text = await within(1000, (sse as Response).text());
@@ -832,7 +837,7 @@ export const cases: readonly Case[] = [
       ]);
       const part = {
         stop: async () => {
-          // 收尾要時間的元件也要來得及關閉。
+          // Parts that need time to clean up must still be able to stop.
           await new Promise((resolve) => setTimeout(resolve, 50));
           partStopped = true;
         },

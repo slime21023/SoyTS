@@ -1,4 +1,4 @@
-// 以 type: "text" 匯入，內容是字串。
+// Imported with type: "text", so the content is a string.
 declare module "swagger-ui-dist/swagger-ui-bundle.js" {
   const text: string;
   export default text;

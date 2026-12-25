@@ -39,7 +39,7 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
             log.push(`stop ${i}`);
             if (stop === "fail") return Promise.reject(new Error(`stop ${i}`));
             if (stop === "hang") {
-              // 啟動失敗時的清理不看這個 signal，靠自己的時限。
+              // Cleanup after a failed start ignores this signal and has its own time limit.
               queueMicrotask(() => stopping.abort(new Error("stop")));
               return never();
             }
@@ -76,7 +76,7 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
       );
       const bad = up.some((i) => plan[i]?.stop === "fail" || plan[i]?.stop === "hang");
       assert.equal(outcome, bad ? "failed" : "ok");
-      // 第二次 stop 什麼都不做。
+      // A second stop does nothing.
       await running.stop(new AbortController().signal);
       assert.deepEqual(log, [...expectedStarts, ...expectedStops]);
     }),

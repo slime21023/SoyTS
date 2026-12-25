@@ -6,7 +6,7 @@ import { type App, type Connection, noConnection } from "./connection.ts";
 import { respond } from "./respond.ts";
 import type { Items } from "./routes.ts";
 
-/** createApp 的結果。routes 用來產生文件，處理請求時用不到。 */
+/** The result of createApp. `routes` is for generating documents and isn't used for requests. */
 export interface AssembledApp extends App {
   serve(request: Request, connection: Connection): Promise<Response>;
   readonly routes: readonly RouteInfo[];
@@ -16,7 +16,13 @@ export interface AppOptions extends Partial<Limits> {
   logger?: Logger;
 }
 
-/** 把宣告組裝成 app。宣告有問題時在這裡就報錯，不必等到第一個請求。 */
+/**
+ * Assembles declarations into an app.
+ *
+ * It throws if something is wrong with them, instead of waiting for the first request. Examples are
+ * two routes that match the same paths (RouteConflictError) and a route that could bypass the guard
+ * of a group (GuardBypassError).
+ */
 export function createApp(
   items: Items<Base>,
   {

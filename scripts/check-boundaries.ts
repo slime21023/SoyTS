@@ -1,4 +1,4 @@
-// 檢查 packages 之間的相依方向，規則說明見 docs/contributing/packages.md。
+// Checks the dependencies between packages. The rules are in docs/contributing/packages.md.
 const allowed: Record<string, string[]> = {
   "@soyts/core": [],
   "@soyts/adapter-bun": ["@soyts/core"],
@@ -10,7 +10,8 @@ const allowed: Record<string, string[]> = {
   "@soyts/conformance": ["@soyts/core"],
 };
 
-// core 要能在任何 WinterTC 環境執行，外部相依逐一審過才加入。
+// core has to run in any WinterTC environment, so each external dependency is reviewed before it's
+// added.
 const coreExternal = ["croner"];
 
 const violations: string[] = [];
@@ -34,20 +35,21 @@ for await (const path of new Bun.Glob("packages/*/package.json").scan(".")) {
   }
 }
 
-// router 和它的測試只能匯入自己目錄裡的檔案，之後要拆成套件時可以整個搬走。
+// The router and its tests can import only from their own directories, so that they can become a
+// package later.
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 for (const root of ["packages/core/src/router", "packages/core/test/router"]) {
   for await (const file of new Bun.Glob("**/*.ts").scan(root)) {
     const path = `${root}/${file.replaceAll("\\", "/")}`;
     const source = await Bun.file(path).text();
-    // scanImports 會略過只匯入型別的敘述，所以另外用字串比對。
+    // scanImports skips imports that contain only types, so also search the text.
     const imports = new Set([
       ...transpiler.scanImports(source).map((item) => item.path),
       ...[...source.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((match) => match[1] as string),
     ]);
     for (const specifier of imports) {
       if (!specifier.startsWith(".")) {
-        // 測試可以用測試工具，原始碼不可有任何外部相依。
+        // Tests can use test tools. The source can't have any external dependency.
         if (root.includes("/src/")) violations.push(`${path} 不可相依 ${specifier}`);
         continue;
       }
@@ -61,7 +63,8 @@ for (const root of ["packages/core/src/router", "packages/core/test/router"]) {
   }
 }
 
-// core 的目錄由底層到上層。只能匯入自己或更底層的目錄，根目錄的進入點不受限制。
+// The directories of core, from the lowest layer up. Each can import only from itself and lower
+// ones. The entry points in the root aren't restricted.
 const layers = ["router", "request", "steps", "responses", "app", "service"];
 const source = "packages/core/src";
 for await (const file of new Bun.Glob("*/**/*.ts").scan(source)) {
@@ -74,7 +77,7 @@ for await (const file of new Bun.Glob("*/**/*.ts").scan(source)) {
   const text = await Bun.file(`${source}/${path}`).text();
   for (const [, specifier] of text.matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)) {
     const target = new URL(specifier as string, `file:///${path}`).pathname.slice(1);
-    // logger 是共用的 interface。
+    // `logger` is a shared interface.
     if (target === "logger.ts" || layers.slice(0, layer + 1).includes(target.split("/")[0] ?? "")) {
       continue;
     }

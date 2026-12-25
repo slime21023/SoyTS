@@ -1,2 +1,2 @@
-/** span 和指標的來源名稱，在後端可以用它篩選。 */
+/** Name of the source of spans and metrics. You can filter by it in your backend. */
 export const scope = "@soyts/otel";

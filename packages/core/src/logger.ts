@@ -1,4 +1,4 @@
-/** console 符合這個 interface，可以直接使用。 */
+/** `console` satisfies this interface. */
 export interface Logger {
   info(message: string, fields?: Record<string, unknown>): void;
   warn(message: string, fields?: Record<string, unknown>): void;
@@ -6,11 +6,11 @@ export interface Logger {
 }
 
 export interface JsonLoggerOptions {
-  /** 接收每一行輸出。預設依等級寫到 console。 */
+  /** Receives each line. By default, it's written to the console method for its level. */
   write?: (line: string, level: keyof Logger) => void;
 }
 
-/** 每筆 log 輸出一行 JSON，方便 log 收集系統處理。 */
+/** Writes each log entry as one line of JSON, for log collectors. */
 export function createJsonLogger({
   write = (line, level) => console[level](line),
 }: JsonLoggerOptions = {}): Logger {
@@ -18,10 +18,10 @@ export function createJsonLogger({
     const base = { level, time: new Date().toISOString(), message };
     let line: string;
     try {
-      // base 放後面，fields 不能蓋掉它。
+      // `base` comes last so that `fields` can't replace it.
       line = JSON.stringify({ ...fields, ...base }, serialize);
     } catch {
-      // 寫 log 不可以讓呼叫端失敗。
+      // Logging must never make the caller fail.
       line = JSON.stringify({ ...base, logError: "欄位無法序列化" });
     }
     write(line, level);
@@ -33,7 +33,7 @@ export function createJsonLogger({
   };
 }
 
-// Error 的屬性大多不可列舉，直接序列化會變成空物件。
+// Most properties of an Error aren't enumerable, so serializing it directly gives an empty object.
 function serialize(_key: string, value: unknown): unknown {
   if (typeof value === "bigint") return value.toString();
   if (!(value instanceof Error)) return value;

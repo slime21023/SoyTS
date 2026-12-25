@@ -1,20 +1,23 @@
-/** 一個正在處理的請求。回應開始之後，串流仍要用到它。 */
+/** A request in progress. A stream still needs it after the response has started. */
 interface Exchange {
-  /** adapter 沒有提供關閉通知時是 undefined。 */
+  /** Undefined if the adapter doesn't announce shutdown. */
   shutdown: AbortSignal | undefined;
-  /** 中止這個請求的 c.signal。 */
+  /** Aborts `c.signal` of this request. */
   abort: (reason: unknown) => void;
-  /** 把開始回應之後才發生的錯誤寫進 app 的 logger。 */
+  /** Logs an error that happens after the response has started. */
   logError: (error: unknown) => void;
 }
 const exchanges = new WeakMap<Request, Exchange>();
 
-/** createApp 記下 c.request 的資料。 */
+/** Called by createApp for each `c.request`. */
 export function setExchange(request: Request, exchange: Exchange): void {
   exchanges.set(request, exchange);
 }
 
-/** 服務開始關閉時中止這個請求的 c.signal。回傳的函式取消登記。 */
+/**
+ * Aborts `c.signal` of this request when the service starts to shut down. Returns a function that
+ * undoes this.
+ */
 export function abortOnShutdown(request: Request): () => void {
   const { shutdown, abort } = exchanges.get(request) ?? {};
   if (!shutdown || !abort) return () => {};
@@ -26,7 +29,10 @@ export function abortOnShutdown(request: Request): () => void {
 
 const logged = new WeakSet<object>();
 
-/** 由 core 記錄串流中途的錯誤，因為 Bun 只印到 stderr，Workers 只交給平台。 */
+/**
+ * core logs errors in the middle of a stream, because Bun only prints them to stderr and Workers
+ * only passes them to the platform.
+ */
 export function logStreamError(request: Request, error: unknown): void {
   const exchange = exchanges.get(request);
   if (!exchange) return;
@@ -34,7 +40,10 @@ export function logStreamError(request: Request, error: unknown): void {
   if (typeof error === "object" && error !== null) logged.add(error);
 }
 
-/** 給 adapter 使用。送出回應時遇到的錯誤是否已經寫進 app 的 logger，避免重複記錄。 */
+/**
+ * For adapters. Tells whether an error during sending is already in the app's log, so that it isn't
+ * logged twice.
+ */
 export function isLogged(error: unknown): boolean {
   return typeof error === "object" && error !== null && logged.has(error);
 }

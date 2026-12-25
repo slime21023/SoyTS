@@ -1,12 +1,15 @@
 export interface HttpErrorOptions {
-  /** 給用戶端看的說明。 */
+  /** Explanation for the client. */
   detail?: string;
-  /** 錯誤類型的 URI。省略時是 about:blank。 */
+  /** URI of the kind of error. Defaults to about:blank. */
   type?: string;
-  /** 回應裡的額外欄位，要能轉成 JSON。BigInt 會寫成字串，無法轉換時整組省略。 */
+  /**
+   * Extra fields in the response. They have to be serializable as JSON. A BigInt becomes a string.
+   * If anything else can't be serialized, all extra fields are left out.
+   */
   extensions?: Record<string, unknown>;
   headers?: HeadersInit;
-  /** 只寫進 log，不回給用戶端。 */
+  /** Written to the log and never sent to the client. */
   cause?: unknown;
 }
 
@@ -28,7 +31,7 @@ export const titles: Readonly<Record<number, string>> = {
   504: "Gateway Timeout",
 };
 
-/** 轉址用的狀態碼。其他 3xx 不代表要用戶端換網址。 */
+/** Status codes that redirect. Other 3xx codes don't ask the client to go to another address. */
 const redirects = [301, 302, 303, 307, 308];
 
 export interface ValidationIssue {
@@ -36,21 +39,27 @@ export interface ValidationIssue {
   path: (string | number)[];
 }
 
-/** 資料不符合 schema。在請求裡丟出時轉成 422。 */
+/** Data doesn't match its schema. If it's thrown during a request, the client gets a 422. */
 export class ValidationError extends Error {
   override readonly name = "ValidationError";
   declare readonly issues: readonly ValidationIssue[];
 
   constructor(issues: readonly ValidationIssue[]) {
     const fields = [...new Set(issues.map(({ path }) => path.join(".") || "(整筆資料)"))];
-    // 訊息只列欄位名稱。函式庫的說明可能帶有收到的值，例如設定裡的密碼。
+    // List only the names of the fields. A library's message can contain the value, such as a
+    // password from the configuration.
     super(`資料不符合格式：${fields.join("、")}`);
-    // 不可列舉，未捕捉的例外印出時才不會把內容一起印出來。
+    // Not enumerable, so that printing an uncaught exception doesn't print the contents.
     Object.defineProperty(this, "issues", { value: issues });
   }
 }
 
-/** 中止請求並決定回應。轉址用 301、302、303、307、308，要附上 location。 */
+/**
+ * Ends the request with this response. For a redirect, use 301, 302, 303, 307, or 308 and add a
+ * `location` header.
+ *
+ * An error with a 5xx status is logged, and one with a 4xx status isn't.
+ */
 export class HttpError extends Error {
   override readonly name = "HttpError";
   readonly status: number;
@@ -60,7 +69,7 @@ export class HttpError extends Error {
   readonly headers: HeadersInit | undefined;
 
   constructor(status: number, options: HttpErrorOptions = {}) {
-    // 不合法的 header 在建立時就丟出錯誤，不等到產生回應。
+    // An invalid header throws here, not when the response is created.
     const headers = new Headers(options.headers);
     const redirect = redirects.includes(status);
     if (!redirect && (!Number.isInteger(status) || status < 400 || status > 599)) {
@@ -79,8 +88,8 @@ export class HttpError extends Error {
 }
 
 /**
- * 轉成 RFC 9457 的 problem+json 回應。轉址只有 header，沒有 body。
- * HttpError 與 ValidationError 以外的值一律當成 500，不帶任何細節。
+ * Converts an error to a problem+json response as defined in RFC 9457. A redirect has only headers
+ * and no body. Anything except an HttpError or ValidationError becomes a 500 without details.
  */
 export function toProblemResponse(error: unknown): Response {
   const problem = toHttpError(error);
@@ -99,7 +108,7 @@ export function toProblemResponse(error: unknown): Response {
       typeof value === "bigint" ? value.toString() : value,
     );
   } catch {
-    // 額外欄位有問題，不可以改變狀態碼或讓回應失敗。
+    // A problem with the extra fields must not change the status or make the response fail.
     body = JSON.stringify(standard);
   }
   return new Response(body, { status: problem.status, headers });

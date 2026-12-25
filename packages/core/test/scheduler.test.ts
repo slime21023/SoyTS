@@ -13,7 +13,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-/** 讓 job 結束後的排程動作跑完。 */
+/** Lets the scheduling after a job finish. */
 async function flush() {
   for (let i = 0; i < 20; i++) await null;
 }
