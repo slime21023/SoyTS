@@ -6,6 +6,7 @@ import {
   type ServeOptions,
   type Server,
   setClientAddress,
+  setShutdownSignal,
   toProblemResponse,
 } from "@soyts/core";
 import { type Host, runOn } from "@soyts/core/host";
@@ -88,6 +89,7 @@ function createKeepAlive() {
 export function createServer(app: App, options: ServeOptions): Server {
   const { logger = console } = options;
   const keepAlive = createKeepAlive();
+  let closing = new AbortController();
   let server: Bun.Server<undefined> | undefined;
 
   /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
@@ -110,6 +112,7 @@ export function createServer(app: App, options: ServeOptions): Server {
     },
     async start() {
       if (server) throw new Error("服務已經啟動");
+      closing = new AbortController();
       server = Bun.serve({
         port: options.port,
         ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
@@ -121,6 +124,7 @@ export function createServer(app: App, options: ServeOptions): Server {
           self.timeout(request, 0);
           const address = self.requestIP(request)?.address;
           if (address !== undefined) setClientAddress(request, address);
+          setShutdownSignal(request, closing.signal);
           try {
             return closeIfBodyUnread(request, await respond(request));
           } finally {
@@ -138,6 +142,7 @@ export function createServer(app: App, options: ServeOptions): Server {
 
       const force = () => void active.stop(true);
       const stopped = active.stop();
+      closing.abort();
       if (signal?.aborted) force();
       else signal?.addEventListener("abort", force, { once: true });
       try {

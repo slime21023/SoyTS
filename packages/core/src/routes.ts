@@ -1,4 +1,5 @@
 import type { Base, Checked, Context } from "./context.ts";
+import type { EventSchemas } from "./events.ts";
 import type { Limits } from "./limits.ts";
 import type { AnyStep, Reserved, Wrap } from "./pipeline.ts";
 import type { Params } from "./router/pattern.ts";
@@ -11,8 +12,9 @@ export interface RouteOptions extends Partial<Limits> {
   /**
    * 各狀態碼的回應，只用來產生 OpenAPI 文件，執行時不檢查。
    * 字串是說明；schema 是 JSON body 的格式，4xx 與 5xx 則是 HttpError 的 extensions。
+   * SSE 寫 `{ 200: events({ … }) }`。
    */
-  responses?: Readonly<Record<number, StandardSchemaV1 | string>>;
+  responses?: Readonly<Record<number, StandardSchemaV1 | EventSchemas | string>>;
   /** 不列入 OpenAPI 文件。 */
   hidden?: boolean;
 }

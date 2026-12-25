@@ -209,6 +209,23 @@ function operation(
     if (!Number.isInteger(status) || status < 200 || status > 599) {
       throw new Error(`回應的狀態碼要在 200 到 599 之間：${key}`);
     }
+    if (typeof declared !== "string" && !("~standard" in declared)) {
+      if (status !== 200) throw new Error(`事件串流的狀態碼只能是 200：${key}`);
+      const entries = Object.entries(declared.schemas);
+      responses[key] = {
+        description: `事件串流：${entries.map(([name]) => name).join("、")}`,
+        content: {
+          "text/event-stream": {
+            // OpenAPI 3.1 只能描述整個內容，每種事件的格式放在擴充欄位。
+            schema: { type: "string" },
+            "x-events": Object.fromEntries(
+              entries.map(([name, schema]) => [name, convert(schema, "output")]),
+            ),
+          },
+        },
+      };
+      continue;
+    }
     const text = typeof declared === "string" ? declared : undefined;
     const schema = typeof declared === "string" ? undefined : (convert(declared, "output") as Json);
     const description = text ?? (schema && dereference(schema, components).description);

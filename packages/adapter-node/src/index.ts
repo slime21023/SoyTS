@@ -14,6 +14,7 @@ import {
   type ServeOptions,
   type Server,
   setClientAddress,
+  setShutdownSignal,
   toProblemResponse,
 } from "@soyts/core";
 import { type Host, runOn } from "@soyts/core/host";
@@ -125,6 +126,7 @@ const requests = new WeakMap<IncomingMessage, Request>();
 
 export function createServer(app: App, options: ServeOptions): Server {
   const { logger = console } = options;
+  let closing = new AbortController();
   let active: { server: HttpServer; url: URL } | undefined;
 
   /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
@@ -136,6 +138,7 @@ export function createServer(app: App, options: ServeOptions): Server {
     requests.set(incoming, request);
     const address = incoming.socket.remoteAddress;
     if (address !== undefined) setClientAddress(request, address);
+    setShutdownSignal(request, closing.signal);
     try {
       return await app.fetch(request);
     } catch (error) {
@@ -169,6 +172,7 @@ export function createServer(app: App, options: ServeOptions): Server {
     },
     async start() {
       if (active) throw new Error("服務已經啟動");
+      closing = new AbortController();
       const server = createHttpServer(handle);
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
@@ -195,6 +199,7 @@ export function createServer(app: App, options: ServeOptions): Server {
       const stopped = new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
+      closing.abort();
       if (signal?.aborted) force();
       else signal?.addEventListener("abort", force, { once: true });
       try {

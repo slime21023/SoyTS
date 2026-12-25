@@ -23,6 +23,7 @@ import { parsePattern } from "./router/pattern.ts";
 import { buildTries } from "./router/trie.ts";
 import type { Group, Item, Items, RequestSchemas, Route, RouteOptions } from "./routes.ts";
 import { type SecuritySchemes, securityOf } from "./security.ts";
+import { getShutdownSignal, setConnection } from "./shutdown.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
@@ -182,9 +183,11 @@ export function createApp(
       // 比對要在建立 request 之前，才知道套用哪一組限制。
       const { endpoint, params } = resolve(original.method, path);
       const limits = { ...defaults, ...endpoint.limits };
-      const { request, signal, deadline, clear } = limitRequest(original, limits);
+      const { request, signal, abort, deadline, clear } = limitRequest(original, limits);
       const clientAddress = getClientAddress(original);
       if (clientAddress !== undefined) setClientAddress(request, clientAddress);
+      const shutdown = getShutdownSignal(original);
+      if (shutdown) setConnection(request, { shutdown, abort });
 
       const c = {
         request,

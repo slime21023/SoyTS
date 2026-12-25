@@ -10,6 +10,13 @@ export {
   ValidationError,
   type ValidationIssue,
 } from "./errors.ts";
+export {
+  type EventOf,
+  type EventSchemas,
+  type Events,
+  type EventsOptions,
+  events,
+} from "./events.ts";
 export type { DefineService, Env, RunOptions, Service } from "./host.ts";
 export type { Lifecycle } from "./lifecycle.ts";
 export { defaultLimits, type Limits } from "./limits.ts";
@@ -36,7 +43,9 @@ export {
 export type { Job } from "./scheduler.ts";
 export { describeSecurity, type SecurityScheme, type SecuritySchemes } from "./security.ts";
 export type { ServeOptions, Server } from "./server.ts";
+export { setShutdownSignal } from "./shutdown.ts";
 export type {
+  InferInput,
   InferOutput,
   SchemaIssue,
   SchemaResult,

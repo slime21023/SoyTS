@@ -9,6 +9,7 @@ import {
   behindProxy,
   cors,
   createApp,
+  events,
   HttpError,
   type Logger,
   routes,
@@ -95,6 +96,12 @@ function quietStream(options: { next?: Promise<void>; onCancel?: () => void } = 
 const anything: StandardSchemaV1 = {
   "~standard": { version: 1, vendor: "conformance", validate: (value) => ({ value }) },
 };
+const Notices = events({ notice: anything as StandardSchemaV1<string> });
+const aborted = (signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
 const { get, post: declarePost, group } = routes();
 const limited = createApp(
   [
@@ -657,6 +664,65 @@ export const cases: readonly Case[] = [
         await started;
         await server.stop(AbortSignal.timeout(50));
         assert.equal(await pending, "aborted");
+      });
+    },
+  },
+  {
+    name: "SSE 立刻送出 header，用戶端中斷後來源會停止",
+    run: async (createServer) => {
+      const stopped = Promise.withResolvers<void>();
+      const app = createApp([
+        get("/").handle((c) =>
+          Notices.respond(c, async function* () {
+            try {
+              await aborted(c.signal);
+              yield { event: "notice", data: "太晚了" };
+            } finally {
+              stopped.resolve();
+            }
+          }),
+        ),
+      ]);
+      await serving(createServer, app, async (server) => {
+        const client = new AbortController();
+        const response = await within(1000, fetch(server.url, { signal: client.signal }));
+        assert.ok(response !== "逾時");
+        assert.equal(response.headers.get("content-type"), "text/event-stream");
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        assert.equal(new TextDecoder().decode((await reader.read()).value), ": open\n\n");
+        client.abort();
+        assert.notEqual(await within(1000, stopped.promise), "逾時");
+      });
+    },
+  },
+  {
+    name: "開始關閉時 SSE 立刻正常結束，下載仍會送完",
+    run: async (createServer) => {
+      const finish = Promise.withResolvers<void>();
+      const app = createApp([
+        get("/events").handle((c) =>
+          Notices.respond(c, async function* () {
+            yield { event: "notice", id: "1", data: "hi" };
+            await aborted(c.signal);
+          }),
+        ),
+        get("/download").handle(() => new Response(quietStream({ next: finish.promise }))),
+      ]);
+      // 經過 behindProxy 也要收得到。
+      const proxied = behindProxy(app, { hops: 1 });
+      const headers = { "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
+      await serving(createServer, proxied, async (server) => {
+        const [sse, download] = await Promise.all(
+          ["/events", "/download"].map((path) => fetch(new URL(path, server.url), { headers })),
+        );
+        // 等事件送出，確定來源已經在等待。
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const stopping = server.stop();
+        const text = await within(1000, (sse as Response).text());
+        assert.equal(text, ': open\n\nevent: notice\nid: 1\ndata: "hi"\n\n');
+        finish.resolve();
+        assert.equal(await (download as Response).text(), "firstsecond");
+        assert.notEqual(await within(1000, stopping), "逾時");
       });
     },
   },
