@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
     }
   },
   "scripts": {
@@ -16,7 +20,8 @@
   },
   "dependencies": {
     "@soyts/core": "workspace:*",
-    "fast-check": "^5.0.1"
+    "fast-check": "^5.0.1",
+    "wrangler": "^4.177.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",

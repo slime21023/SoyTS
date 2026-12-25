@@ -37,7 +37,6 @@ export function assemble(config: Config, logger: Logger) {
       const { name } = c.params;
       return new Response(`${config.GREETING}, ${name} (${counter.next(name)})`);
     }),
-    // Workers 還不支援，會回 501。
     socket("/echo").handle(async (c) => {
       for await (const message of c.socket) await c.socket.send(message);
     }),

@@ -1,0 +1,21 @@
+{
+  "name": "@soyts/example-chat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@soyts/adapter-workers": "workspace:*",
+    "@soyts/core": "workspace:*",
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "@soyts/conformance": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "wrangler": "^4.177.0"
+  }
+}

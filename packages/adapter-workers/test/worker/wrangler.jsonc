@@ -1,0 +1,6 @@
+{
+  "$schema": "../../../conformance/node_modules/wrangler/config-schema.json",
+  "name": "soyts-adapter-workers-test",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-17"
+}

@@ -187,7 +187,7 @@ get("/:id/events", { responses: { 200: OrderEvents } })
 
 ## WebSocket
 
-雙向溝通用 `socket` 宣告，Bun 與 Node 支援。只需要伺服器推送時用 [SSE](#即時推送sse)，它比較簡單，瀏覽器也會自動重新連線。
+雙向溝通用 `socket` 宣告，Bun、Node 與 Workers 都支援。只需要伺服器推送時用 [SSE](#即時推送sse)，它比較簡單，瀏覽器也會自動重新連線。
 
 ```ts
 const { socket } = routes<SignedIn>();
@@ -210,7 +210,7 @@ socket("/rooms/:id", { origins: ["https://app.example.com"], maxMessageBytes: 65
 
 - 步驟在建立連線之前執行。guard 丟出錯誤時回一般的 401、403，不會連線。稽核和一般路由相同。
 - 文字訊息是字串，二進位訊息是 `Uint8Array`。handler 結束就關閉連線。
-- **`await c.socket.send(…)` 會等用戶端收下資料。** 沒有等待而累積超過 16 MiB 時，連線會被切斷。
+- **`await c.socket.send(…)` 會等用戶端收下資料，Workers 除外。** 沒有等待而累積超過 16 MiB 時，連線會被切斷。
 - 用戶端離線或服務開始關閉時，`for await` 會結束，`c.signal` 會中止。等待其他資料時要使用 `c.signal`。
 
 | 選項 | 預設 | 說明 |
@@ -224,7 +224,7 @@ socket("/rooms/:id", { origins: ["https://app.example.com"], maxMessageBytes: 65
 |---|---|
 | 1000 | handler 正常結束 |
 | 1001 | 服務關閉 |
-| 1008 | handler 丟出 `ValidationError` 或 4xx 的 `HttpError`，不寫 log |
+| 1008 | handler 丟出 `ValidationError` 或 4xx 的 `HttpError`，不寫 log。在 Workers 也可能是來不及處理訊息 |
 | 1009 | 訊息超過上限 |
 | 1011 | handler 丟出其他錯誤，寫進 log |
 
@@ -233,7 +233,7 @@ socket("/rooms/:id", { origins: ["https://app.example.com"], maxMessageBytes: 65
 - 權限只在連線時檢查。需要立刻撤銷時，由 app 關閉連線。
 - 外層的 `wrap` 只包住握手，記到的狀態碼是 101。`socket` 沒有 `.wrap`。
 - 送出的內容不會自動過濾，要用 `validate` 的結果。
-- 廣播由 app 自己保存連線。多個副本之間要透過 Redis 這類服務傳遞。
+- 廣播由 app 自己保存連線。多個副本之間要透過 Redis 這類服務傳遞，Workers 要用 [Durable Object](deployment.md#websocket-與-durable-object)。
 - 同一個路徑不能同時宣告 `get` 和 `socket`。不支援壓縮。用戶端要求子協定時回覆第一個，不檢查內容。
 
 ## CORS

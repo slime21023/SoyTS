@@ -43,6 +43,8 @@ export interface Receiver {
   message(message: SocketMessage): void;
   /** 連線已經結束，不論原因。 */
   closed(): void;
+  /** handler 結束時完成，不會失敗。平台在斷線後會停止程式時，用它等待收尾。 */
+  readonly finished: Promise<void>;
 }
 
 /** 所有步驟都通過後，createApp 交給 adapter 的資料。 */
@@ -220,9 +222,10 @@ export function openSocket(transport: Transport, session: Session): Receiver {
   if (shutdown?.aborted) stop();
   else shutdown?.addEventListener("abort", stop, { once: true });
   // adapter 拿到 Receiver 之後才開始。
-  queueMicrotask(run);
+  const finished = Promise.resolve().then(run);
 
   return {
+    finished,
     message(message) {
       if (ended) return;
       if (isTooLong(message, max)) return close(1009);

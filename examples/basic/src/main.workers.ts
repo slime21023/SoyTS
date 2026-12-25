@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
-import { createJsonLogger, setClientAddress } from "@soyts/core";
+import { createFetch } from "@soyts/adapter-workers";
+import { createJsonLogger } from "@soyts/core";
 import { basicService } from "./service.ts";
 
 // 在最外層組裝，設定錯誤時 Worker 不會啟動，不必等到第一個請求。
@@ -7,12 +8,7 @@ import { basicService } from "./service.ts";
 const { app, jobs } = await basicService({ env, logger: createJsonLogger() });
 
 export default {
-  fetch(request: Request) {
-    // 由 Cloudflare 填入，用戶端不能偽造。
-    const address = request.headers.get("cf-connecting-ip");
-    if (address !== null) setClientAddress(request, address);
-    return app.fetch(request);
-  },
+  fetch: createFetch(app),
 
   /** 由 wrangler.jsonc 的 triggers.crons 觸發，寫法要和 job 的 cron 完全相同。 */
   async scheduled({ cron }: { cron: string }) {

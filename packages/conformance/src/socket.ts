@@ -42,7 +42,7 @@ async function serving(
 type Data = string | Uint8Array<ArrayBuffer>;
 
 /** 連線成功後回傳的用戶端。 */
-async function dial(server: Server, path: string) {
+export async function dial(server: Pick<Server, "url">, path: string) {
   const url = new URL(path, server.url);
   url.protocol = "ws:";
   const ws = new WebSocket(url);
@@ -80,7 +80,11 @@ async function dial(server: Server, path: string) {
 }
 
 /** 送出原始的握手，回傳連線和回應的開頭。 */
-async function handshake(server: Server, path: string, headers: Record<string, string> = {}) {
+export async function handshake(
+  server: Pick<Server, "url">,
+  path: string,
+  headers: Record<string, string> = {},
+) {
   const lines = Object.entries({
     host: "localhost",
     connection: "Upgrade",
@@ -89,7 +93,7 @@ async function handshake(server: Server, path: string, headers: Record<string, s
     "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
     ...headers,
   }).map(([name, value]) => `${name}: ${value}\r\n`);
-  const connection: NetSocket = connect(Number(server.url.port), "localhost");
+  const connection: NetSocket = connect(Number(server.url.port), server.url.hostname);
   connection.on("error", () => {});
   connection.write(`GET ${path} HTTP/1.1\r\n${lines.join("")}\r\n`);
   const [data] = (await within(2000, once(connection, "data"))) as [Buffer];
