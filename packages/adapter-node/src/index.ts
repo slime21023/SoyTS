@@ -30,8 +30,8 @@ import {
 import { type WebSocket, WebSocketServer } from "ws";
 
 /**
- * 組出請求的完整網址。Host 或請求路徑不可信任時回傳 undefined。
- * 反斜線會被 URL 當成斜線，代理伺服器不一定這樣解讀，所以拒絕。
+ * Builds the complete URL of a request. Returns undefined if the Host or the path can't be trusted.
+ * A backslash is rejected, because URL treats it as a slash and a proxy might not.
  */
 function requestUrl(incoming: IncomingMessage): string | undefined {
   const host = incoming.headers.host ?? "localhost";
@@ -54,7 +54,7 @@ function toRequest(incoming: IncomingMessage, url: string, signal: AbortSignal):
   return new Request(url, init);
 }
 
-/** 緩衝區滿了就等到清空，或連線關閉。 */
+/** Waits for a full buffer to drain, or for the connection to close. */
 async function write(outgoing: ServerResponse, chunk: Uint8Array): Promise<void> {
   if (outgoing.write(chunk) || outgoing.destroyed) return;
   await new Promise<void>((resolve) => {
@@ -66,7 +66,10 @@ async function write(outgoing: ServerResponse, chunk: Uint8Array): Promise<void>
   });
 }
 
-/** 直接讀取 body，不轉成 Node 的串流，因為轉換的成本比送出小型回應還高。 */
+/**
+ * Reads the body directly. Converting it to a Node.js stream costs more than sending a small
+ * response.
+ */
 async function send(response: Response, outgoing: ServerResponse): Promise<void> {
   outgoing.statusCode = response.status;
   outgoing.setHeaders(response.headers);
@@ -75,7 +78,7 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
     return;
   }
   const reader = response.body.getReader();
-  // 用戶端離線就通知來源停止，正在等的 read() 也會結束。
+  // Tell the source to stop when the client disconnects. This also ends a pending read().
   const cancel = () => void reader.cancel().catch(() => {});
   if (outgoing.destroyed) return cancel();
   outgoing.once("close", cancel);
@@ -85,10 +88,11 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
       outgoing.end();
       return;
     }
-    // 多數回應只有一塊，和 header 一起送出，Node 會附上 Content-Length。
-    // 最多等一輪事件迴圈，串流的第一塊才不會被扣住。
+    // Most responses have one chunk. Sending it together with the headers lets Node.js add
+    // Content-Length. Wait at most one turn of the event loop, so that the first chunk of a stream
+    // isn't held back.
     const second = reader.read();
-    // 寫入第一塊時還沒有人等它，失敗由後面的 await 處理。
+    // Nothing awaits this while the first chunk is written. The await below handles a failure.
     second.catch(() => {});
     const waited = new Promise<undefined>((resolve) => setImmediate(resolve, undefined));
     if ((await Promise.race([second, waited]))?.done) {
@@ -101,7 +105,7 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
     }
     outgoing.end();
   } catch (error) {
-    // 內容不完整，斷線讓用戶端知道。
+    // The content is incomplete. Disconnecting tells the client.
     outgoing.destroy();
     cancel();
     throw error;
@@ -109,8 +113,8 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
 }
 
 /**
- * 沒讀完的 body 會讓連線一直被占用，回應送出後讀掉丟棄。
- * Node 原本會自己處理，但 body 交給 Web stream 之後就不會了。
+ * Reads and drops an unread body after the response, because it would keep the connection busy.
+ * Node.js normally does this, but not once the body has become a web stream.
  */
 function discardBody(incoming: IncomingMessage): void {
   if (incoming.complete) return;
@@ -118,21 +122,21 @@ function discardBody(incoming: IncomingMessage): void {
   incoming.resume();
 }
 
-/** 每隔這麼久送一次 ping。上一次沒有回覆就當成已經斷線。 */
+/** How often to send a ping. A client that didn't answer the last one counts as disconnected. */
 const pingMs = 15_000;
-// 沒送出的資料少於這個大小時，不必等用戶端收下。
+// Below this amount of unsent data, there's no need to wait for the client.
 const highWaterMark = 64 * 1024;
 
 function serveSocket(ws: WebSocket, accept: Accept): void {
   const receiver = accept.open({
     send(message) {
-      // 用戶端一直不收，資料會不斷堆在記憶體裡。
+      // If the client never reads, data piles up in memory.
       if (ws.bufferedAmount > maxSocketBytes) {
         ws.terminate();
         return undefined;
       }
       return new Promise((resolve) => {
-        // 連線中斷時也會呼叫。原因由 close 事件處理。
+        // Also called when the connection breaks. The close event handles the reason.
         ws.send(message, () => resolve());
         if (ws.bufferedAmount < highWaterMark) resolve();
       });
@@ -143,7 +147,8 @@ function serveSocket(ws: WebSocket, accept: Accept): void {
   });
   let alive = true;
   const timer = setInterval(() => {
-    // 暫停接收時讀不到回覆，不能當成斷線。
+    // While receiving is paused, the answer can't be read, so a missing one doesn't mean a
+    // disconnect.
     if (!alive && !ws.isPaused) return ws.terminate();
     alive = false;
     ws.ping();
@@ -157,7 +162,7 @@ function serveSocket(ws: WebSocket, accept: Accept): void {
       isBinary ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data.toString(),
     );
   });
-  // 之後一定會有 close 事件。
+  // A close event always follows.
   ws.on("error", () => {});
   ws.on("close", () => {
     clearInterval(timer);
@@ -165,7 +170,8 @@ function serveSocket(ws: WebSocket, accept: Accept): void {
   });
 }
 
-// Request 被回收後 signal 就不會再中止，回應還在串流時會收不到斷線，所以留到連線結束。
+// Once a Request is garbage collected, its signal never aborts, and a response that's still
+// streaming would miss the disconnect. This keeps it for as long as the connection.
 const requests = new WeakMap<IncomingMessage, Request>();
 
 export function createServer(app: App, options: ServeOptions): Server {
@@ -173,7 +179,7 @@ export function createServer(app: App, options: ServeOptions): Server {
   let closing = new AbortController();
   let active: { server: HttpServer; url: URL } | undefined;
 
-  /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
+  /** The app might not come from createApp, so errors have to be caught here too. */
   async function respond(
     incoming: IncomingMessage,
     signal: AbortSignal,
@@ -198,7 +204,7 @@ export function createServer(app: App, options: ServeOptions): Server {
   }
 
   async function handle(incoming: IncomingMessage, outgoing: ServerResponse) {
-    // 回應還沒送完連線就關閉，代表用戶端中斷了。
+    // If the connection closes before the response has been sent, the client disconnected.
     const disconnected = new AbortController();
     outgoing.once("close", () => {
       if (!outgoing.writableFinished) disconnected.abort();
@@ -219,7 +225,7 @@ export function createServer(app: App, options: ServeOptions): Server {
   const wss = new WebSocketServer({ noServer: true, maxPayload: maxSocketBytes });
 
   async function handleUpgrade(incoming: IncomingMessage, socket: Duplex, head: Buffer) {
-    // 升級後的連線不歸 HttpServer 管，關閉時要自己處理。
+    // HttpServer doesn't track upgraded connections, so stopping has to handle them.
     sockets.add(socket);
     const disconnected = new AbortController();
     socket.once("close", () => {
@@ -244,7 +250,7 @@ export function createServer(app: App, options: ServeOptions): Server {
       return new Response(null);
     });
     if (upgraded || socket.destroyed) return;
-    // 拒絕連線，照一般的 HTTP 回應。
+    // Reject the connection with a normal HTTP response.
     const outgoing = new ServerResponse(incoming);
     outgoing.shouldKeepAlive = false;
     outgoing.assignSocket(socket as NetSocket);
@@ -262,7 +268,7 @@ export function createServer(app: App, options: ServeOptions): Server {
       closing = new AbortController();
       const server = createHttpServer(
         {
-          // 其他協定的升級要求（例如 h2c）當成一般請求。
+          // Requests to upgrade to another protocol, such as h2c, are treated as normal requests.
           shouldUpgradeCallback: ({ headers }) => headers.upgrade?.toLowerCase() === "websocket",
         },
         handle,
@@ -288,8 +294,8 @@ export function createServer(app: App, options: ServeOptions): Server {
       const { server } = active;
       active = undefined;
 
-      // close() 只清掉呼叫當下閒置的連線。之後才處理完的要持續清，
-      // 否則得等 keep-alive 逾時。
+      // close() only drops connections that are idle at that moment. Keep dropping those that
+      // become idle later, or stopping would wait for the keep-alive timeout.
       const sweep = setInterval(() => server.closeIdleConnections(), 50);
       const force = () => {
         server.closeAllConnections();
@@ -326,6 +332,6 @@ const host: Host = {
   exit: (code) => process.exit(code),
 };
 
-/** 啟動服務，收到 SIGINT 或 SIGTERM 後平順關閉並結束程序。 */
+/** Starts a service, and shuts it down cleanly and exits on SIGINT or SIGTERM. */
 export const run = (define: DefineService, options?: RunOptions): Promise<void> =>
   runOn(host, define, options);

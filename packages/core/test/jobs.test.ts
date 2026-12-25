@@ -12,7 +12,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-/** 分小段前進，計時器之間的 promise 才會依序跑完。 */
+/** Advances in small steps, so that promises between timers settle in order. */
 async function advance(ms: number) {
   for (let passed = 0; passed < ms; passed += 100) {
     jest.advanceTimersByTime(100);
@@ -20,7 +20,7 @@ async function advance(ms: number) {
   }
 }
 
-/** 每分鐘執行一次的 job，第一次在啟動後 10 秒。 */
+/** A job that runs every minute, first 10 seconds after startup. */
 function setup(run: (signal: AbortSignal) => Promise<void>, options: Partial<Service> = {}) {
   const calls: string[] = [];
   let signal = () => {};

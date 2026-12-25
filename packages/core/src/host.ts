@@ -1,4 +1,4 @@
-// 寫 adapter 需要的都從這裡匯出，寫 app 的人不會看到。
+// Everything that adapters need. Apps don't use this entry point.
 export { type Connection, serve } from "./app/connection.ts";
 export { isLogged } from "./request/exchange.ts";
 export {

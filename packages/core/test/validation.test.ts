@@ -229,16 +229,16 @@ test("guard 可以丟出轉址，不寫錯誤 log", async () => {
   expect(logged).toHaveLength(0);
 });
 
-// 以下只做型別檢查，不會執行。
+// Only for type checks. This never runs.
 export function typeChecks() {
   declarePost("/")
     .body(userSchema)
-    // @ts-expect-error body 的型別來自 schema，沒有 missing
+    // @ts-expect-error the type of body comes from the schema, which has no missing
     .handle((c) => Response.json(c.body.missing));
   const named = <K extends string>(): StandardSchemaV1<{ [name in K]: string }> =>
     anything as never;
   declareGet("/").headers(named<"x-tenant">());
   declareGet("/").headers(named<string>());
-  // @ts-expect-error header 收到時一律是小寫，大寫的名稱比對不到
+  // @ts-expect-error headers arrive in lowercase, so an uppercase name never matches
   declareGet("/").headers(named<"X-Tenant">());
 }

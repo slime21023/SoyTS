@@ -1,8 +1,9 @@
-// 這裡的 zone 和 scope 都來自 `group`，名稱和規格一致：
-// zone 是有 guard 的前綴，用來稽核路由；scope 是沒有路由符合時（404、405）要執行的步驟。
+// Both zones and scopes come from `group`. The names match the specification. A zone is a prefix
+// with guards, used to audit routes. A scope has the steps that run when no route matches (404 and
+// 405).
 import type { Pattern, Seg } from "./pattern.ts";
 
-/** 稽核只比較 guard 是不是同一個函式，不呼叫它。 */
+/** The audit only checks whether guards are the same function. It never calls them. */
 type Guard = (c: never) => unknown;
 
 export interface Guarded {

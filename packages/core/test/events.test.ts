@@ -4,7 +4,7 @@ import { createApp, events, HttpError, routes, type StandardSchemaV1 } from "../
 
 const { get } = routes();
 
-/** 只留下 name，不是字串就不合格。 */
+/** Keeps only `name`, and fails if it isn't a string. */
 const Person: StandardSchemaV1<{ name: string }> = {
   "~standard": {
     version: 1,
@@ -92,7 +92,7 @@ test("沒有事件時送出註解，來源只等待一次", async () => {
   for (let i = 0; i < 4; i++) received.push((await reader.read()).value);
   expect(received).toEqual([": open\n\n", ":\n\n", ":\n\n", ":\n\n"]);
   expect(calls).toBe(1);
-  // 來源因為中止而丟出錯誤，仍算正常結束。
+  // If the source throws because of the abort, that's still a normal end.
   abort.abort();
   expect((await reader.read()).done).toBe(true);
 });
@@ -116,7 +116,7 @@ test("HEAD 不會啟動來源", async () => {
   let started = false;
   const app = createApp([
     get("/").handle((c) =>
-      // biome-ignore lint/correctness/useYield: 只看有沒有執行
+      // biome-ignore lint/correctness/useYield: only checks whether it runs
       People.respond(c, async function* () {
         started = true;
       }),
@@ -134,7 +134,7 @@ test("服務開始關閉時只中止 SSE 的 c.signal，已經關閉時立刻結
   const app = createApp([
     get("/events").handle((c) => {
       signals.push(c.signal);
-      // biome-ignore lint/correctness/useYield: 一直等到中止
+      // biome-ignore lint/correctness/useYield: waits until the abort
       return People.respond(c, async function* () {
         await never(c.signal);
       });
@@ -177,11 +177,11 @@ test("不合法的宣告立刻報錯", () => {
 
 test("事件名稱與資料的型別要符合宣告", () => {
   const c = { request: new Request("http://localhost/"), signal: new AbortController().signal };
-  // @ts-expect-error 沒有宣告的事件
+  // @ts-expect-error the event isn't declared
   People.respond(c, async function* () {
     yield { event: "renamed", data: { name: "ann" } };
   });
-  // @ts-expect-error 資料的型別不對
+  // @ts-expect-error the data has the wrong type
   People.respond(c, async function* () {
     yield { event: "joined", data: { name: 1 } };
   });
@@ -203,9 +203,9 @@ test("宣告了事件的路由只能回傳它的 respond()", async () => {
   expect(await statusOf(declare().handle(() => new Response("raw")))).toBe(500);
   const wrong = declare().handle((c) => Others.respond(c, async function* () {}));
   expect(await statusOf(wrong)).toBe(500);
-  // @ts-expect-error 另一組事件
+  // @ts-expect-error events from another set
   get("/", { responses: { 200: People } }).handle((c) => Others.respond(c, async function* () {}));
-  // @ts-expect-error 沒有只寫說明的狀態碼時，不能自己產生 Response
+  // @ts-expect-error without a status that has only a description, a handler can't create a Response
   get("/", { responses: { 200: People } }).handle(() => new Response("raw"));
   expect(() =>
     createApp([

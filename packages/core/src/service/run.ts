@@ -30,23 +30,26 @@ export interface Service {
   shutdownTimeoutMs?: number;
 }
 
-/** 讀設定、建立元件、組裝 app。只建立物件，連線放在元件的 start。 */
+/**
+ * Reads the configuration, creates the parts, and assembles the app. Only create objects here, and
+ * open connections in the `start` of a part.
+ */
 export type DefineService = (context: { env: Env; logger: Logger }) => Service | Promise<Service>;
 
 export interface RunOptions {
   logger?: Logger;
 }
 
-/** 運行時要提供的能力，由 adapter 實作。測試可以換成假物件。 */
+/** What a runtime has to provide, implemented by an adapter. Tests can use a fake. */
 export interface Host {
   readonly env: Env;
   createServer(app: App, options: ServeOptions): Server;
-  /** 每次收到關閉訊號都呼叫 listener。 */
+  /** Calls `listener` for every shutdown signal. */
   onSignal(listener: () => void): void;
   exit(code: number): void;
 }
 
-/** 啟動服務，收到訊號後平順關閉。adapter 用它做出 run。 */
+/** Starts a service and shuts it down cleanly after a signal. Adapters use it to provide `run`. */
 export async function runOn(
   host: Host,
   define: DefineService,
@@ -55,13 +58,13 @@ export async function runOn(
   let stopping = false;
   let serving = false;
   let service: Service | undefined;
-  // startAll 之前還沒有元件要關閉。
+  // Until startAll runs, there's nothing to stop.
   let stop = async (_signal: AbortSignal): Promise<void> => {};
   let scheduler: Lifecycle | undefined;
   const interrupt = new AbortController();
   let jobsDone: Promise<void> | undefined;
 
-  /** 不再觸發新的 job，等執行中的結束。期限由 startAll 控制。 */
+  /** Triggers no new jobs and waits for the running ones. startAll controls the time limit. */
   function drainJobs(): Promise<void> | undefined {
     jobsDone ??= scheduler?.stop?.(new AbortController().signal);
     return jobsDone;
@@ -70,11 +73,12 @@ export async function runOn(
   async function shutdown(): Promise<void> {
     const { shutdownDelayMs = 0, shutdownTimeoutMs = 8_000 } = service ?? {};
     void drainJobs();
-    // 還沒開始服務就沒有流量要等。
+    // Before the service is up, there's no traffic to wait for.
     if (serving && shutdownDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, shutdownDelayMs));
     }
-    // 期限前就中止 job 和剩下的連線，留四分之一的時間收尾，元件也才來得及關閉。
+    // Abort jobs and the remaining connections before the deadline. The last quarter is for
+    // cleaning up and stopping the parts.
     const early = setTimeout(
       () => interrupt.abort(new Error("關閉逾時")),
       shutdownTimeoutMs * 0.75,
@@ -106,12 +110,15 @@ export async function runOn(
       logger,
       ...(hostname === undefined ? {} : { hostname }),
     });
-    /** 不會自己結束的串流不能用完期限，所以和 job 同時中斷。 */
+    /**
+     * A stream that never ends must not use up the time, so it's interrupted together with the
+     * jobs.
+     */
     const stopServer = async (signal: AbortSignal) => {
       await server.stop(AbortSignal.any([signal, interrupt.signal]));
       if (interrupt.signal.aborted) logger.warn("關閉時切斷了還沒結束的連線");
     };
-    // 請求和 job 都用到 parts，所以一起最後啟動、同時最先關閉。
+    // Requests and jobs both use the parts, so they start last and stop first, at the same time.
     const entry: Lifecycle = {
       async start(signal) {
         await server.start(signal);
@@ -132,7 +139,7 @@ export async function runOn(
     serving = true;
     logger.info("服務已啟動", { url: server.url.href });
   } catch (error) {
-    // 收到訊號而中止的啟動，由 shutdown 決定結束代碼。
+    // If a signal interrupted startup, shutdown decides the exit code.
     if (stopping) {
       logger.warn("啟動沒有完成", { error });
       return;
@@ -142,7 +149,7 @@ export async function runOn(
   }
 }
 
-/** 不用 AbortSignal.timeout：它的計時器不會讓 Node.js 程序存活。 */
+/** Not AbortSignal.timeout, because its timer doesn't keep a Node.js process alive. */
 async function within<T>(
   ms: number,
   reason: string,

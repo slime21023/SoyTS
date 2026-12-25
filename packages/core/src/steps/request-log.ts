@@ -9,9 +9,11 @@ export interface RequestLogOptions {
 }
 
 /**
- * 每個請求記一筆 log，通常放在 group("/", …)。
- * 不記 query string、header 和 body。durationMs 算到回應產生為止，不含串流傳送。
- * 用戶端先離線而失敗的請求記成 499，不和伺服器錯誤混在一起。
+ * Logs every request. Usually goes in `group("/", …)`.
+ *
+ * It leaves out the query string, headers, and body. `durationMs` ends when the response is ready
+ * and doesn't include streaming. If a request fails because the client disconnected, the status is
+ * logged as 499, to keep it apart from server errors.
  */
 export function requestLog({ logger = console }: RequestLogOptions = {}): Wrap<Base> {
   return {

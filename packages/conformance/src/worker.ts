@@ -1,4 +1,4 @@
-/** 用 `wrangler dev` 執行 Worker。它使用 workerd，和正式環境是同一個運行時。 */
+/** Runs a Worker with `wrangler dev`. It uses workerd, the same runtime as production. */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
@@ -6,12 +6,12 @@ import { dirname, join } from "node:path";
 
 export interface RunningWorker {
   readonly url: string;
-  /** 等輸出裡出現符合的內容。 */
+  /** Waits until the output matches. */
   waitFor(pattern: RegExp): Promise<RegExpExecArray>;
   stop(): Promise<void>;
 }
 
-/** config 是 wrangler 設定檔的路徑。 */
+/** `config` is the path of the wrangler configuration. */
 export async function startWorker(config: string): Promise<RunningWorker> {
   const manifest = createRequire(import.meta.url).resolve("wrangler/package.json");
   const wrangler = join(dirname(manifest), "bin", "wrangler.js");

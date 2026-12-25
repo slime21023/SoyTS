@@ -2,15 +2,20 @@ import type { App } from "./connection.ts";
 import { type Connection, noConnection, serve } from "./connection.ts";
 
 export interface ProxyOptions {
-  /** 請求會經過幾層自己的代理。0 代表沒有代理，不採用任何轉送的 header。 */
+  /**
+   * How many of your own proxies a request passes through. With 0, forwarded headers are ignored.
+   */
   hops: number;
 }
 
-/** 有些代理會附上 port，例如 `203.0.113.7:4711` 或 `[2001:db8::1]:4711`。不是 IP 時回傳 undefined。 */
+/**
+ * Some proxies add a port, such as `203.0.113.7:4711` or `[2001:db8::1]:4711`. Returns undefined if
+ * it isn't an IP address.
+ */
 function parseAddress(entry: string): string | undefined {
   const v4 = /^(\d+\.\d+\.\d+\.\d+)(?::\d+)?$/.exec(entry)?.[1];
   if (v4 !== undefined) {
-    // URL 會改寫開頭的 0，超過 255 時無法解析。
+    // URL rewrites leading zeros and can't parse numbers above 255.
     const url = `http://${v4}`;
     return URL.canParse(url) && new URL(url).hostname === v4 ? v4 : undefined;
   }
@@ -18,14 +23,18 @@ function parseAddress(entry: string): string | undefined {
   return /^[\da-f:.]+$/i.test(v6) && URL.canParse(`http://[${v6}]`) ? v6 : undefined;
 }
 
-/** 每層代理把連線來源加在右邊，所以從右邊數。更左邊的由用戶端提供，不可信任。 */
+/**
+ * Every proxy adds its client on the right, so count from there. Entries further left come from the
+ * client and can't be trusted.
+ */
 function clientOf(request: Request, hops: number): string | undefined {
   const entries = request.headers.get("x-forwarded-for")?.split(",") ?? [];
   const entry = entries[entries.length - hops];
   return entry === undefined ? undefined : parseAddress(entry.trim());
 }
 
-// 在 Node 上，Request 被回收後 signal 就不會再中止，所以要和原本的請求活得一樣久。
+// On Node.js, the signal of a garbage-collected Request never aborts, so this one has to live as
+// long as the original.
 const derived = new WeakMap<Request, Request>();
 
 function withUrl(request: Request, url: string): Request {
@@ -44,11 +53,13 @@ function withUrl(request: Request, url: string): Request {
 }
 
 /**
- * 服務放在自己的代理後面時，還原用戶端的位址和協定：
- * `c.clientAddress` 取自 X-Forwarded-For，`request.url` 的協定取自 X-Forwarded-Proto。
+ * Restores the client's address and protocol when the service runs behind your own proxies.
+ * `c.clientAddress` comes from X-Forwarded-For, and the protocol of `request.url` from
+ * X-Forwarded-Proto.
  *
- * 外部不能繞過代理直接連線，否則這些 header 可以偽造。
- * X-Forwarded-For 的項目不足或不是 IP 時，代表請求沒有照預期經過代理，兩個 header 都不採用。
+ * Clients can fake these headers if they can reach the service without the proxies. If
+ * X-Forwarded-For has too few entries or the entry isn't an IP address, the request didn't come
+ * through all proxies, and both headers are ignored.
  */
 export function behindProxy(app: App, { hops }: ProxyOptions): App {
   if (!Number.isInteger(hops) || hops < 0) {
@@ -59,7 +70,7 @@ export function behindProxy(app: App, { hops }: ProxyOptions): App {
     const address = clientOf(original, hops);
     if (address === undefined) return serve(app, original, connection);
     const protocol = original.headers.get("x-forwarded-proto");
-    // 只換協定，路徑維持原樣。
+    // Replace only the protocol and leave the path as it is.
     const url =
       protocol === "https" || protocol === "http"
         ? original.url.replace(/^https?:/, `${protocol}:`)

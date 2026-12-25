@@ -1,5 +1,6 @@
-// 只宣告用到的部分。安裝 @cloudflare/workers-types 會和其他運行時的全域型別衝突。
+// Declares only what's used. The global types of @cloudflare/workers-types conflict with those of
+// the other runtimes.
 declare module "cloudflare:workers" {
-  /** 設定、secret 與 binding。這個範例只有字串。 */
+  /** Configuration, secrets, and bindings. This example has only strings. */
   export const env: Readonly<Record<string, string | undefined>>;
 }

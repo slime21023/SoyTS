@@ -13,7 +13,8 @@ import {
 import { type Base, HttpError, toProblemResponse, type Wrap } from "@soyts/core";
 import { scope } from "./scope.ts";
 
-// OTel HTTP 規範認得的方法。其他的記成 _OTHER，用戶端才不能任意增加指標的數量。
+// Methods known to the OpenTelemetry conventions for HTTP. Others become _OTHER, so that clients
+// can't create any number of metrics.
 const knownMethods = new Set([
   "CONNECT",
   "DELETE",
@@ -27,7 +28,8 @@ const knownMethods = new Set([
   "TRACE",
 ]);
 
-// 規範建議的分界，單位是秒。SDK 的預設值是給毫秒用的。
+// The boundaries that the conventions recommend, in seconds. The SDK's defaults are meant for
+// milliseconds.
 const boundaries = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10];
 
 const headerGetter = {
@@ -35,18 +37,25 @@ const headerGetter = {
   keys: (headers: Headers) => [...headers.keys()],
 };
 
-/** 用戶端是否在時限之前就離線。逾時的理由是 HttpError。 */
+/**
+ * Whether the client disconnected before the time limit. A timeout has an HttpError as its reason.
+ */
 const clientGone = (signal: AbortSignal) => signal.aborted && !(signal.reason instanceof HttpError);
 
 /**
- * 每個請求產生一個 span 和一筆 `http.server.request.duration`，放在 group("/", …) 的第一個，只有 cors 在它前面。
- * 名稱與屬性依照 OpenTelemetry 的 HTTP 規範，後面的步驟用 c.span 取得 span。
+ * Records a span and `http.server.request.duration` for each request. Put it first in `group("/",
+ * …)`, with only `cors` before it.
  *
- * 不記 query string、header 和 body。耗時算到回應產生為止，不含串流傳送。
- * 用戶端先離線而失敗的請求沒有狀態碼，error.type 是 client_disconnected。
+ * Names and attributes follow the OpenTelemetry conventions for HTTP. Later steps can use the span
+ * as `c.span`.
+ *
+ * It leaves out the query string, headers, and body. The duration ends when the response is ready
+ * and doesn't include streaming. If a request fails because the client disconnected, it has no
+ * status, and `error.type` is `client_disconnected`.
  */
 export function telemetry(): Wrap<Base, { span: Span }> {
-  // 第一個請求才建立：全域的 MeterProvider 可能比這個步驟晚註冊，太早拿到的不會記錄。
+  // Created on the first request, because the global MeterProvider might be registered after this
+  // step. A histogram created before that would record nothing.
   let duration: Histogram | undefined;
   return {
     async around(c, next) {
@@ -97,7 +106,7 @@ export function telemetry(): Wrap<Base, { span: Span }> {
       };
 
       try {
-        // 沒有註冊 context manager 時，with 只是直接呼叫。
+        // Without a registered context manager, with() only calls the function.
         const response = await context.with(trace.setSpan(parent, span), () => next({ span }));
         finish(response.status);
         return response;

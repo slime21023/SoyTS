@@ -11,7 +11,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-/** 讓 job 結束後的排程動作跑完。 */
+/** Lets the scheduling after a job finish. */
 async function flush() {
   for (let i = 0; i < 20; i++) await null;
 }
@@ -29,7 +29,8 @@ test("任意啟動、關閉與經過時間，job 都不重疊、不漏跑，關�
   await fc.assert(
     fc.asyncProperty(fc.array(command, { minLength: 10, maxLength: 30 }), async (commands) => {
       jest.useFakeTimers({ now: new Date("2026-12-23T00:00:00Z") });
-      // 模型：是否排程中、執行中的 job 如何結束、應該執行幾次。
+      // The model: whether the scheduler is running, how the current job ends, and how often it
+      // should have run.
       let up = false;
       let finish: (() => void) | undefined;
       let runs = 0;
@@ -41,7 +42,7 @@ test("任意啟動、關閉與經過時間，job 都不重疊、不漏跑，關�
             name: "job",
             cron: "* * * * *",
             run: () => {
-              // 在這裡丟錯會被排程器接住，所以先記下來。
+              // The scheduler would catch an error thrown here, so remember it instead.
               if (finish) overlapped = true;
               runs++;
               return new Promise<void>((resolve) => {
@@ -66,7 +67,7 @@ test("任意啟動、關閉與經過時間，job 都不重疊、不漏跑，關�
         if (timeout) deadline.abort(new Error("逾時"));
         else finish?.();
         const outcome = await stopping;
-        // 沒有 job 在跑時，期限和完成誰先都可以。
+        // If no job is running, either the deadline or completion can come first.
         if (busy || !timeout) assert.equal(outcome, timeout ? "timeout" : "ok");
       };
 

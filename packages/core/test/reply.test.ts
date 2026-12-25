@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createApp, reply, routes, type StandardSchemaV1, wrap } from "../src/index.ts";
 
-/** 只留下 id，id 不是字串就失敗。 */
+/** Keeps only `id`, and fails if it isn't a string. */
 const Id: StandardSchemaV1<{ id: string }> = {
   "~standard": {
     version: 1,

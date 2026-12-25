@@ -6,19 +6,22 @@ import type { StandardSchemaV1 } from "./steps/standard-schema.ts";
 
 type Json = Record<string, unknown>;
 
-/** 請求的 schema 取驗證前的格式（input），回應取驗證後的（output）。 */
+/**
+ * Converts a schema. Requests use the format before validation (input), and responses the format
+ * after it (output).
+ */
 export type ConvertSchema = (schema: StandardSchemaV1, direction: "input" | "output") => object;
 
 export interface OpenApiOptions {
   info: { title: string; version: string; description?: string };
   /**
-   * 把 schema 轉成 JSON Schema 2020-12。
-   * 省略時使用 Standard JSON Schema，驗證工具沒有內建時才需要提供。
+   * Converts a schema to JSON Schema 2020-12. Defaults to Standard JSON Schema, so it's needed only
+   * if your validation library doesn't support that.
    */
   convert?: ConvertSchema;
 }
 
-/** 一般物件，要加上 servers 就展開後自己補。 */
+/** A plain object. To add something such as `servers`, spread it into a new one. */
 export interface OpenApiDocument {
   openapi: string;
   info: OpenApiOptions["info"];
@@ -29,10 +32,10 @@ export interface OpenApiDocument {
   };
 }
 
-/** OpenAPI 3.1 能表達的方法。 */
+/** Methods that OpenAPI 3.1 can express. */
 const methods = ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE"];
 
-/** 這些 header 要用各自的方式描述。前三個寫成參數時，OpenAPI 規定要忽略。 */
+/** Headers that are described in another way. OpenAPI ignores the first three as parameters. */
 const describedElsewhere: Record<string, string> = {
   accept: "回應的格式寫在 responses",
   authorization: "登入方式在 guard 用 describeSecurity 標明",
@@ -47,7 +50,7 @@ const successes: Record<number, string> = {
   204: "No Content",
 };
 
-/** toProblemResponse 的輸出。 */
+/** The output of toProblemResponse. */
 const problem = {
   type: "object",
   properties: {
@@ -81,8 +84,10 @@ const validationProblem = extend(
 );
 
 /**
- * 從組裝好的 app 產生 OpenAPI 3.1 文件。只在開發與建置時執行，不必放進執行檔。
- * 無法表達的路由或 schema 會丟出錯誤，不會略過。
+ * Generates an OpenAPI 3.1 document from an assembled app. Run it during development and builds,
+ * not in the executable.
+ *
+ * It throws if it can't express a route or schema, instead of leaving it out.
  */
 export function openapi(
   app: Pick<AssembledApp, "routes">,
@@ -99,7 +104,7 @@ export function openapi(
     const label = `${route.method} ${route.path}`;
     try {
       const path = pathTemplate(route);
-      // OpenAPI 把只有參數名稱不同的路徑視為相同。
+      // OpenAPI treats paths that differ only in parameter names as the same.
       const shape = path.replace(/\{[^}]+\}/g, "{}");
       const known = shapes.get(shape) ?? path;
       if (known !== path) throw new Error(`參數名稱要和 ${known} 相同`);
@@ -139,7 +144,10 @@ function collectSchemes(
   }
 }
 
-/** 每個 guard 選一種登入方式的所有組合。陣列的各項擇一，同一項裡的都要符合。 */
+/**
+ * Every combination of one scheme per guard. Any item of the array is enough, but everything within
+ * an item is required.
+ */
 function requirements(security: readonly SecuritySchemes[]): Record<string, string[]>[] {
   return security.reduce<Record<string, string[]>[]>(
     (combined, schemes) =>
@@ -171,7 +179,7 @@ function operation(
     const schema = schemas[name];
     return schema && (convert(schema, "input") as Json);
   };
-  /** 參數要逐一列出，所以 schema 必須是欄位固定的物件。 */
+  /** Parameters are listed one by one, so the schema has to be an object with fixed fields. */
   const fields = (name: "query" | "pathParams" | "headers" | "cookies") => {
     const schema = input(name);
     if (schema === undefined) return { properties: {}, required: [] };
@@ -205,13 +213,14 @@ function operation(
     ...listed("header", headers),
     ...listed("cookie", fields("cookies")),
   ];
-  // 路由只會宣告其中一個。
+  // A route declares only one of these.
   const form = input("form");
   const body = input("body") ?? form;
   const mediaTypes = schemas.stream ?? (form ? formTypes(form, components) : ["application/json"]);
   const content = body ?? (schemas.stream && { type: "string", format: "binary" });
 
-  // 框架自己會回的錯誤。其他的（例如 guard 丟出的 403）由 default 代表。
+  // Errors that the framework itself returns. `default` stands for all others, such as a 403 from a
+  // guard.
   const errors: Record<string, Json[]> = {};
   const problemRef = { $ref: "#/components/schemas/Problem" };
   if (security.length > 0) errors[401] = [problemRef];
@@ -234,7 +243,8 @@ function operation(
         description: `事件串流：${entries.map(([name]) => name).join("、")}`,
         content: {
           "text/event-stream": {
-            // OpenAPI 3.1 只能描述整個內容，每種事件的格式放在擴充欄位。
+            // OpenAPI 3.1 can only describe the whole content, so the format of each event goes in
+            // an extension.
             schema: { type: "string" },
             "x-events": Object.fromEntries(
               entries.map(([name, schema]) => [name, convert(schema, "output")]),
@@ -252,7 +262,8 @@ function operation(
     if (status >= 400) {
       const format = schema ? extend(schema, components) : problemRef;
       const others = errors[key] ?? [];
-      // 只有說明時格式就是 Problem，框架的錯誤已經更明確就不必重複。
+      // A description alone means the format is Problem. Skip it if the framework's own error is
+      // more specific.
       errors[key] = schema || others.length === 0 ? [...others, format] : others;
       continue;
     }
@@ -288,7 +299,10 @@ function operation(
   };
 }
 
-/** 只有 multipart 能傳檔案。有檔案欄位的表單不列出 urlencoded，以免文件網頁讓人選到不能用的格式。 */
+/**
+ * Only multipart can carry files. A form with a file field doesn't list urlencoded, so that nobody
+ * picks a format that can't work in the documentation page.
+ */
 function formTypes(schema: Json, components: Record<string, object>): string[] {
   const seen = new Set<unknown>();
   const hasFile = (value: unknown): boolean => {
@@ -303,8 +317,8 @@ function formTypes(schema: Json, components: Record<string, object>): string[] {
 }
 
 /**
- * 在 Problem 加上 HttpError 的 extensions。
- * 直接合併欄位而不用 allOf：有些工具會輸出 additionalProperties: false，用 allOf 就沒有資料能通過。
+ * Adds the `extensions` of an HttpError to Problem. This merges the fields instead of using allOf,
+ * because some libraries emit additionalProperties: false, and then nothing could satisfy allOf.
  */
 function extend(given: Json, components: Record<string, object>): Json {
   const schema = dereference(given, components);
@@ -327,12 +341,13 @@ function dereference(schema: Json, components: Record<string, object>): Json {
 }
 
 /**
- * 收集 components.schemas。JSON Schema 裡的 "#/$defs/…" 是相對於它自己的根，
- * 放進文件後會指錯地方，所以搬到 components 並改寫。
+ * Collects components.schemas. In a JSON Schema, "#/$defs/…" is relative to its own root and would
+ * point to the wrong place in the document. Definitions are moved to components, and the references
+ * are rewritten.
  */
 function createComponents() {
   const schemas: Record<string, object> = {};
-  // 以原本的內容辨認同一份定義，各路由才能共用。
+  // Identifies a definition by its original content, so that routes can share it.
   const placed = new Map<string, string>();
 
   function place(name: string, content: string, build: () => Json): string {
@@ -345,7 +360,7 @@ function createComponents() {
       unique = `${base}_${i}`;
     }
     placed.set(key, unique);
-    // 先佔住名稱再展開，遞迴的定義才會結束。
+    // Reserve the name before expanding, so that recursive definitions end.
     schemas[unique] = {};
     schemas[unique] = build();
     return unique;
@@ -374,7 +389,10 @@ function createComponents() {
       return `#/components/schemas/${place(key, content, () => rewrite(definition) as Json)}`;
     };
     const rewriteRoot = () => rewrite(root) as Json;
-    /** 一份定義和它引用到的所有定義。內容相同才算同一份。 */
+    /**
+     * A definition and everything it refers to. Two definitions are the same only if all of it is
+     * equal.
+     */
     const reachable = (start: Json) => {
       const found = new Map<string, unknown>([["", start]]);
       const visit = (value: unknown): void => {
@@ -394,5 +412,5 @@ function createComponents() {
   return { schemas, embed };
 }
 
-/** 框架自己的 schema，使用者的定義同名時改用別的名稱。 */
+/** The framework's own schemas. A user's definition with the same name gets another name. */
 const reservedNames = ["Problem", "ValidationProblem"];

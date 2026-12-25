@@ -1,4 +1,4 @@
-// 由 openapi.ts 以獨立的程序執行：write-openapi <entry> <write | check | watch>
+// Started by openapi.ts as a separate process: write-openapi <entry> <write | check | watch>
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -14,7 +14,7 @@ async function write(): Promise<number> {
   const output = `${entry.replace(/\.[^./\\]+$/, "")}.json`;
   const text = `${JSON.stringify(document, null, 2)}\n`;
   const file = Bun.file(output);
-  // 內容相同就不寫，dev 才不會多重啟一次。
+  // Don't write the same content again, or dev would restart once more.
   if ((await file.exists()) && (await file.text()) === text) return 0;
   if (mode === "check") {
     console.error(`${output} 不是最新的，執行 soyts openapi ${entry} 更新`);
@@ -29,5 +29,5 @@ const code = await write().catch((error) => {
   console.error("產生 OpenAPI 文件失敗", error);
   return 1;
 });
-// app 可能留下計時器，所以明確結束。監看時要留著，等檔案變動。
+// The app might leave timers behind, so exit explicitly. When watching, stay alive for changes.
 if (mode !== "watch") process.exit(code);

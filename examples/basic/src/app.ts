@@ -9,7 +9,7 @@ export interface Deps {
 
 const { get, group, socket } = routes();
 
-/** 在這裡組裝 app。不碰特定平台，所以換運行時不必改。 */
+/** Assembles the app without depending on a platform, so it runs unchanged on all of them. */
 export function createBasicApp({ greeting, counter, logger }: Deps) {
   const site = [
     get("/").handle(() => new Response("hello from SoyTS")),
@@ -22,6 +22,6 @@ export function createBasicApp({ greeting, counter, logger }: Deps) {
       for await (const message of c.socket) await c.socket.send(message);
     }),
   ];
-  // group("/") 底下的每個請求都會經過這些步驟，包含找不到路由的請求。
+  // Requests that match no route go through these steps too.
   return createApp([group("/", [requestLog({ logger })], site)], { logger });
 }

@@ -27,9 +27,9 @@ const value = fc.oneof(
   ),
 );
 
-/** 網址裡的一段能不能表示這個值。 */
+/** Whether a URL segment can express this value. */
 const possible = (segment: string) =>
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: 伺服器會拒絕控制字元
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the server rejects control characters
   segment.isWellFormed() && !/[\0-\x1f\x7f]/.test(segment) && !/^\.{0,2}$/.test(segment);
 
 test("send() 的路徑參數原樣送到 handler，送不出去的值直接丟錯", async () => {
@@ -46,7 +46,7 @@ test("send() 的路徑參數原樣送到 handler，送不出去的值直接丟�
 
       const segments = rest.split("/");
       const last = segments.pop() as string;
-      // * 參數可以用斜線結尾，其他地方不能有空的段落。
+      // A * parameter can end with a slash, but there can't be an empty segment anywhere else.
       const ok = [org, id, ...segments].every(possible) && (last === "" || possible(last));
       seen[ok ? "sent" : "refused"]++;
       if (!ok) {

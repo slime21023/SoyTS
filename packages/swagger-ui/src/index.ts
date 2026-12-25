@@ -2,8 +2,8 @@ import styles from "swagger-ui-dist/swagger-ui.css" with { type: "text" };
 import bundle from "swagger-ui-dist/swagger-ui-bundle.js" with { type: "text" };
 
 /**
- * 顯示 OpenAPI 文件的網頁，可以登入並試打 API。回傳一般的 handler，路徑由 app 決定。
- * 文件和 Swagger UI 都內嵌在網頁裡，不會從其他網站載入檔案。
+ * Returns a handler that serves a page for an OpenAPI document, where you can sign in and try
+ * requests. The document and Swagger UI are embedded, so the page loads nothing from other sites.
  */
 export function swaggerUi(document: object): () => Response {
   const { info } = document as { info?: { title?: unknown } };
@@ -35,7 +35,8 @@ SwaggerUIBundle({
     new Response(page, {
       headers: {
         "content-type": "text/html; charset=utf-8",
-        // 網頁可以送出請求，不讓其他網站嵌入後誘導使用者點擊。
+        // The page can send requests, so other sites must not embed it and trick users into
+        // clicking.
         "content-security-policy": "frame-ancestors 'none'",
       },
     });
@@ -49,7 +50,10 @@ function escapeJson(value: object): string {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
-/** 避免內容提早結束 script 標籤。這些字只會出現在字串和正規表示式裡，跳脫後意義不變。 */
+/**
+ * Keeps the content from ending the script tag early. These characters appear only in strings and
+ * regular expressions, where escaping doesn't change the meaning.
+ */
 function escapeScript(code: string): string {
   return code.replace(/<(?=!--|\/?script)/gi, "\\x3c");
 }

@@ -21,7 +21,7 @@ const { get, socket, group } = routes();
 const requireUser = (_c: { request: Request }) => ({ user: { id: "u1" } });
 type SignedIn = Context<Base, [typeof requireUser]>;
 
-/** 收集 log 的 logger。 */
+/** A logger that collects its entries. */
 function recorder() {
   const errors: string[] = [];
   const logger = { info() {}, warn() {}, error: (message: string) => void errors.push(message) };
@@ -127,7 +127,7 @@ test("用戶端離線時迴圈結束、c.signal 中止，造成的失敗不寫 l
   const route = socket("/").handle(async (c) => {
     for await (const _ of c.socket);
     finished.resolve(c.signal.aborted);
-    // 連線結束後送出不會丟錯誤。
+    // Sending after the connection has ended doesn't throw.
     await c.socket.send("late");
     c.signal.throwIfAborted();
   });
@@ -148,7 +148,7 @@ test("不停傳送的 handler 不會卡住程序", async () => {
   });
   const client = await connect(route);
   await client.receive();
-  // 迴圈若不讓出事件迴圈，這個計時器永遠不會觸發。
+  // If the loop never yielded to the event loop, this timer would never fire.
   setTimeout(() => client.close(), 1);
   await client.closed;
   await Bun.sleep(50);
@@ -251,7 +251,7 @@ test("握手不合法時拒絕", async () => {
   expect([old.status, old.headers.get("sec-websocket-version")]).toEqual([426, "13"]);
   const key = await send(echo, { headers: { ...handshake, "sec-websocket-key": "x" } });
   expect(key.status).toBe(400);
-  // 沒有 adapter 支援時不會假裝成功。
+  // Without support from an adapter, it doesn't pretend to succeed.
   const { options } = recorder();
   expect((await send(echo, { headers: handshake }, options)).status).toBe(501);
 });
@@ -265,7 +265,7 @@ test("只接受同一個主機與列出的網站", async () => {
       ),
     );
   expect(await from("http://localhost")).toBe(101);
-  // TLS 代理後面的服務看到的是 http。
+  // Behind a TLS proxy, the service sees http.
   expect(await from("https://localhost")).toBe(101);
   expect(await from("http://localhost:8080")).toBe(403);
   expect(await from("https://evil.test")).toBe(403);
@@ -332,16 +332,16 @@ test("和一般路由一起稽核與檢查衝突，不列入文件", () => {
 test("型別檢查：外層要提供 guard 的資料，socket 沒有 body 與 wrap", () => {
   const { socket: signedIn } = routes<SignedIn>();
   const route = signedIn("/x").handle((c) => c.socket.send(c.user.id));
-  // @ts-expect-error 外層沒有提供 user
+  // @ts-expect-error no outer group provides user
   createApp([route]);
   createApp([group("/", [requireUser], [route])]);
-  // @ts-expect-error 沒有 given
+  // @ts-expect-error given is missing
   void (() => connect(route));
-  // @ts-expect-error WebSocket 沒有 body
+  // @ts-expect-error WebSocket has no body
   expect(socket("/").body).toBeUndefined();
-  // @ts-expect-error wrap 包不住整條連線
+  // @ts-expect-error a wrap can't cover the whole connection
   expect(socket("/").wrap).toBeUndefined();
-  // handler 只是函式，可以用假的連線直接呼叫。
+  // The handler is only a function, so a test can call it with a fake connection.
   const fake: Pick<Socket, "send"> = { send: async () => {} };
   expect(fake.send("x")).resolves.toBeUndefined();
 });

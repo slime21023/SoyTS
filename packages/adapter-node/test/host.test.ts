@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { behindProxy, createApp, routes } from "@soyts/core";
 import { createServer } from "../src/index.ts";
 
-// fetch() 不能自訂 Host，也會先整理網址，所以直接送原始的請求。
+// fetch() can't set Host and normalizes the URL, so this sends a raw request.
 function send(port: string, target: string, host: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = connect(Number(port), "localhost", () =>
@@ -50,7 +50,7 @@ test("回應串流時就算發生垃圾回收，用戶端中斷仍會中止 c.si
   await server.start();
   try {
     const client = new AbortController();
-    // 協定不同時，behindProxy 會另外建立 Request。
+    // behindProxy creates another Request if the protocol differs.
     const proxied = { "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
     const responses = [];
     for (const headers of [{}, proxied]) {

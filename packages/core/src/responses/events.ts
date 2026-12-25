@@ -9,15 +9,21 @@ type EventFrom<S extends Schemas> = {
   [K in keyof S & string]: { event: K; data: InferInput<S[K]>; id?: string };
 }[keyof S & string];
 
-/** 可以送出的一個事件：`EventOf<typeof OrderEvents>`。id 讓用戶端重新連線時接續。 */
+/**
+ * An event that can be sent: `EventOf<typeof OrderEvents>`. With `id`, a client can continue after
+ * it reconnects.
+ */
 export type EventOf<E extends { readonly schemas: Schemas }> = EventFrom<E["schemas"]>;
 
-/** 產生文件需要的部分。 */
+/** The part that generating a document needs. */
 export interface EventSchemas {
   readonly schemas: Schemas;
 }
 
-/** respond() 的結果。createApp 用它確認內容經過 schema 過濾。 */
+/**
+ * The result of respond(). createApp uses it to confirm that the content is filtered by its
+ * schemas.
+ */
 export class EventStream<out S extends Schemas = Schemas> extends Response {
   readonly schemas: S;
 
@@ -26,7 +32,7 @@ export class EventStream<out S extends Schemas = Schemas> extends Response {
       headers: {
         "content-type": "text/event-stream",
         "cache-control": "no-store",
-        // nginx 預設會先緩衝回應。
+        // nginx buffers responses by default.
         "x-accel-buffering": "no",
       },
     });
@@ -34,12 +40,15 @@ export class EventStream<out S extends Schemas = Schemas> extends Response {
   }
 }
 
-/** 宣告好的一組事件，同時放進 `responses` 和用來回應。 */
+/** A declared set of events. Use it in `responses` and to respond. */
 export interface Events<S extends Schemas = Schemas> extends EventSchemas {
   readonly schemas: S;
   /**
-   * 以 Server-Sent Events 回應。每筆資料依 schema 驗證並過濾，不合格就中斷連線。
-   * 用戶端離線或服務關閉時 c.signal 會中止，來源等待資料時要使用它，否則不會停止。
+   * Responds with server-sent events. Each event is validated and filtered by its schema, and
+   * invalid data cuts the connection.
+   *
+   * `c.signal` aborts when the client disconnects or the service shuts down. The source has to use
+   * it while it waits for data, or it never stops.
    */
   respond(
     c: Pick<Base, "request" | "signal">,
@@ -48,15 +57,21 @@ export interface Events<S extends Schemas = Schemas> extends EventSchemas {
 }
 
 export interface EventsOptions {
-  /** 沒有事件時多久送一次註解，避免代理切斷安靜的連線。預設 15 秒。 */
+  /**
+   * How often to send a comment while there are no events, so that proxies don't cut a quiet
+   * connection. Defaults to 15 seconds.
+   */
   heartbeatMs?: number;
 }
 
 const encoder = new TextEncoder();
-// 換行會讓用戶端看到偽造的欄位，含有 NUL 的 id 會被忽略。
+// A line break would let the data add fake fields, and clients ignore an id that contains NUL.
 const unsafe = /[\r\n\0]/;
 
-/** 宣告可以送出哪些事件，鍵是事件名稱，值是資料的 schema。 */
+/**
+ * Declares the events a route can send. Each key is the name of an event, and each value is the
+ * schema of its data.
+ */
 export function events<const S extends Schemas>(
   schemas: S,
   { heartbeatMs = 15_000 }: EventsOptions = {},
@@ -97,7 +112,7 @@ function stream<T>(
   let iterator: AsyncIterator<T> | undefined;
   let waiting = false;
   let settled: Settled<T> | undefined;
-  // 不用 Promise.race：長時間的連線會在同一個 promise 上不斷累積等待者。
+  // Not Promise.race, because a long connection would keep adding waiters to the same promise.
   let wake = () => {};
   let forget = () => {};
 
@@ -110,19 +125,20 @@ function stream<T>(
   const finish = () => {
     signal.removeEventListener("abort", onAbort);
     forget();
-    // 來源還在等資料時，return 要等它醒來才會完成，所以不等結果。
+    // While the source waits for data, return() finishes only when it wakes up, so don't wait for
+    // it.
     Promise.resolve(iterator?.return?.()).catch(() => {});
   };
 
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        // HEAD 請求不會讀取，來源也就不會開始。
+        // Nobody reads the body of a HEAD request, so the source never starts.
         if (!iterator) {
           signal.addEventListener("abort", onAbort);
           forget = abortOnShutdown(request);
           iterator = source()[Symbol.asyncIterator]();
-          // 立刻送出一行註解，否則 header 可能要等到第一個事件才送出。
+          // Send a comment right away. Otherwise, the headers might wait for the first event.
           controller.enqueue(encoder.encode(": open\n\n"));
           return;
         }
@@ -142,7 +158,7 @@ function stream<T>(
             };
           });
         }
-        // 中止也會讓來源丟出錯誤，這時候算正常結束。
+        // An abort can also make the source throw. That counts as a normal end.
         if (signal.aborted) {
           finish();
           controller.close();
@@ -161,7 +177,7 @@ function stream<T>(
             return;
           }
         } catch (error) {
-          // 等資料轉換時用戶端可能已經離線，這時候沒有人在等。
+          // The client might have disconnected during validation, and then nobody is waiting.
           if (!signal.aborted) logStreamError(request, error);
           finish();
           throw error;
@@ -174,7 +190,7 @@ function stream<T>(
         finish();
       },
     },
-    // 用戶端讀了才向來源要資料，不堆在記憶體裡。
+    // Ask the source for data only when the client reads, so that it doesn't pile up in memory.
     { highWaterMark: 0 },
   );
 }

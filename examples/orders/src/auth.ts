@@ -23,7 +23,8 @@ export function requireAdmin(c: { user: User }) {
 export function loadOwnOrderFrom(db: Database) {
   return async function loadOwnOrder(c: { user: User; params: { id: string } }) {
     const order: Order | undefined = await db.order(c.params.id);
-    // 別人的訂單和不存在一樣回 404，不透露它是否存在。
+    // Someone else's order gets the same 404 as a missing one, so that the response doesn't reveal
+    // that it exists.
     if (!order || order.userId !== c.user.id) throw new HttpError(404);
     return { order };
   };
@@ -43,7 +44,7 @@ export function transactionOn(db: Database) {
   });
 }
 
-/** 登入後的 c。拆檔的路由模組用它宣告自己需要什麼。 */
+/** `c` after sign-in. Route modules use it to declare what they need. */
 export type SignedIn = Context<Base, [ReturnType<typeof requireUserWith>]>;
 
 export const Credentials = v.object({ name: v.string(), password: v.string() });

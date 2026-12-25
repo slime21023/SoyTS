@@ -1,4 +1,4 @@
-// biome-ignore-all lint/suspicious/noExplicitAny: 隨機組出的步驟在型別上無法描述
+// biome-ignore-all lint/suspicious/noExplicitAny: types can't describe randomly combined steps
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fc from "fast-check";
@@ -41,7 +41,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
     ),
   }),
 );
-// 步驟分散在兩層 group 和路由上。
+// The steps are spread over two groups and the route.
 const layers = fc.tuple(
   fc.array(step, { maxLength: 3 }),
   fc.array(step, { maxLength: 3 }),
@@ -61,7 +61,7 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
         if (s.type === "guard") {
           const run = (c: object) => {
             log.push(`guard ${i}`);
-            // 前面每個交出資料的步驟，這裡都讀得到。
+            // Everything that earlier steps added can be read here.
             for (const earlier of passed) assert.equal((c as any)[`d${earlier}`], earlier);
             if (s.kind.endsWith("efuse")) throw new HttpError(401);
             if (s.kind === "junk") return false as unknown as object;
@@ -111,7 +111,7 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
       assert.ok(handled <= 1, "handler 執行超過一次");
       seen[handled ? "handled" : "blocked"]++;
 
-      // 每個步驟最多開始一次，而且依宣告順序。
+      // Each step starts at most once, in the order of declaration.
       const started = log
         .filter((e) => e.startsWith("guard") || e.startsWith("enter"))
         .map((e) => Number(e.split(" ")[1]));
@@ -121,7 +121,7 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
         "步驟沒有依序執行",
       );
 
-      // 進入的 wrap 都有離開，而且由內往外。
+      // Every wrap that was entered is left again, from the inside out.
       const open: string[] = [];
       for (const entry of log) {
         const [what, id] = entry.split(" ");
@@ -140,7 +140,8 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
       } else {
         assert.equal(handled, 0, "被擋下的請求執行了 handler");
         assert.equal(started.length, stopper + 1, "擋下之後還執行了後面的步驟");
-        // 只有刻意回應或接住錯誤的 wrap 能讓擋下的請求回成功。
+        // Only a wrap that responds on purpose or catches the error can make a rejected request
+        // succeed.
         const converts = all
           .slice(0, stopper + 1)
           .some((s) => s.type === "wrap" && (s.kind === "answer" || s.kind === "recover"));
@@ -161,7 +162,7 @@ test("步驟交出的純物件只會加入自己的欄位，保留的欄位一�
   });
   await fc.assert(
     fc.asyncProperty(data, fc.constantFrom("guard", "wrap"), async (entries, type) => {
-      // 和 JSON.parse 一樣，__proto__ 是自己的欄位。
+      // As with JSON.parse, __proto__ is an ordinary field here.
       const added = Object.fromEntries(entries);
       let received: object | undefined;
       const step: any = type === "guard" ? () => added : wrap<any>((_c, next) => next(added));

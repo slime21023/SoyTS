@@ -3,24 +3,24 @@ import { until } from "./limits.ts";
 type Awaitable<T> = T | Promise<T>;
 
 /**
- * 決定請求能不能繼續。回傳學到的資料（併入 c）、什麼都不回傳表示放行，
- * 或丟出錯誤拒絕。
+ * Decides whether a request may proceed. It returns data to add to `c`, returns nothing to let the
+ * request through, or throws to reject it.
  */
-// biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有回傳值的寫法可以通過
+// biome-ignore lint/suspicious/noConfusingVoidType: void allows guards that return nothing
 export type Guard<C> = (c: C) => Awaitable<object | undefined | void>;
 
-/** 只有在呼叫 next 需要交資料時才收參數。 */
+/** Takes an argument only if the wrap adds data. */
 export type Next<Add> = (add: Add) => Promise<Response>;
 
-/** 包住後面的步驟和 handler。 */
-// biome-ignore lint/suspicious/noConfusingVoidType: void 讓沒有回傳值的寫法可以通過
+/** Runs code before and after the steps and handler that follow. Create one with `wrap()`. */
+// biome-ignore lint/suspicious/noConfusingVoidType: void allows wraps that add nothing
 export interface Wrap<Needs, Add extends object | void = void> {
   around(c: Needs, next: Next<Add>): Awaitable<Response>;
 }
 
 export type AnyStep = Guard<never> | Wrap<never, never>;
 
-/** 框架放進 c 的欄位，步驟不可以覆蓋。 */
+/** Fields of `c` that belong to the framework. Steps can't replace them. */
 export const reserved = [
   "request",
   "params",
@@ -32,8 +32,8 @@ export const reserved = [
 export type Reserved = (typeof reserved)[number];
 
 /**
- * 只有純物件能併入 c。回傳 Response、Error 或其他東西的 guard 多半是想拒絕，
- * 不能當成放行。
+ * Adds data to `c`, which has to be a plain object. A guard that returns a Response, an Error, or
+ * something else probably meant to reject the request, so it must not count as letting it through.
  */
 function merge(c: object, added: unknown, from: string): void {
   if (added === undefined) return;
@@ -45,7 +45,8 @@ function merge(c: object, added: unknown, from: string): void {
   for (const key of reserved) {
     if (key in (added as object)) throw new TypeError(`${from} 不可覆蓋 c.${key}`);
   }
-  // JSON.parse 的結果可以有自己的 __proto__，合併時會換掉 c 的原型。
+  // A result of JSON.parse can have a __proto__ of its own, which would replace the prototype of
+  // `c`.
   if (Object.hasOwn(added as object, "__proto__")) {
     throw new TypeError(`${from} 不可交出 __proto__`);
   }
@@ -55,15 +56,18 @@ function merge(c: object, added: unknown, from: string): void {
 export interface Chain {
   steps: readonly AnyStep[];
   handler: (c: never) => Awaitable<Response>;
-  /** 在第一個 guard 或 handler 之前檢查。放在這裡，外層的 wrap 看得到它丟出的錯誤。 */
+  /** Runs before the first guard or handler. Here, outer wraps can see the error it throws. */
   precheck: () => void;
-  /** 時限到了就中止。每一層 wrap 的 next() 都會收到這個錯誤。 */
+  /** Aborts when the time limit passes. The next() of every wrap throws its reason. */
   deadline: AbortSignal;
-  /** 最近一次從 next() 丟出的錯誤。wrap 把它轉成回應時，createApp 仍要能寫進 log。 */
+  /**
+   * The last error that next() threw. If a wrap turns it into a response, createApp can still log
+   * it.
+   */
   failure?: { error: unknown };
 }
 
-/** 依序執行步驟。錯誤原樣往外丟，由 wrap 或 createApp 處理。 */
+/** Runs the steps in order. Errors pass through unchanged for a wrap or createApp to handle. */
 export async function run(chain: Chain, c: object, index = 0, checked = false): Promise<Response> {
   const { steps, handler, precheck, deadline } = chain;
   for (let i = index; i < steps.length; i++) {

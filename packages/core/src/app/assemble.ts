@@ -11,17 +11,17 @@ import { assertCorsFirst, assertNoCors } from "../steps/cors.ts";
 import type { Group, Item, Items, RequestSchemas, Route, RouteOptions } from "./routes.ts";
 import { type SecuritySchemes, securityOf } from "./security.ts";
 
-/** 組裝後的一條路由，path 包含外層的前綴。 */
+/** A route after assembly. `path` includes the prefixes of its groups. */
 export interface RouteInfo {
   readonly method: string;
   readonly path: string;
   readonly schemas: RequestSchemas;
   readonly options: RouteOptions;
-  /** 每個標明登入方式的 guard 各一項，全部都要通過。 */
+  /** One entry for each guard that describes sign-in. A request has to satisfy all of them. */
   readonly security: readonly SecuritySchemes[];
 }
 
-/** 由哪些步驟和 handler 回應。 */
+/** The steps and handler that answer a request. */
 export interface Endpoint {
   steps: readonly AnyStep[];
   handler: (c: never) => Response | Promise<Response>;
@@ -29,13 +29,15 @@ export interface Endpoint {
   limits: Partial<Limits>;
 }
 
-/** path 是正規化後的路徑，undefined 代表寫法不合法。沒有路由符合時也會有結果。 */
+/**
+ * `path` is normalized, and undefined if it was invalid. There's a result even if no route matches.
+ */
 export type Resolve = (
   method: string,
   path: string | undefined,
 ) => { endpoint: Endpoint; params: Record<string, string> };
 
-/** "/" 代表前綴本身，"" 是整個網站的前綴。 */
+/** "/" means the prefix itself, and "" is the prefix of the whole site. */
 function join(prefix: string, path: string): string {
   if (path[0] !== "/") throw new SyntaxError(`"${path}" 必須以 "/" 開頭`);
   return path === "/" ? prefix : prefix + path;
@@ -43,13 +45,16 @@ function join(prefix: string, path: string): string {
 
 const guardsOf = (steps: readonly AnyStep[]) => steps.filter((step) => typeof step === "function");
 
-/** group 底下剩餘的路徑。步驟看到的參數不包含它。 */
+/** The rest of a path under a group. Steps don't see it in their parameters. */
 const rest = "$rest";
 
-/** 前綴本身和它底下的一切。 */
+/** The prefix itself and everything below it. */
 const region = (prefix: string) => (prefix ? [prefix, `${prefix}/*${rest}`] : [`/*${rest}`]);
 
-/** 把宣告攤平，檢查路由衝突與稽核 guard，再建立比對器。之後不再改變。 */
+/**
+ * Flattens the declarations, checks for conflicts and missing guards, and then builds the matcher.
+ * Nothing changes after that.
+ */
 export function assemble(
   items: Items<never>,
   defaults: Limits,
@@ -97,7 +102,7 @@ export function assemble(
     groups.push({ label: path || "/", prefix: segs, guards: guardsOf(steps), steps });
     add(group.items, path, steps);
   };
-  // 型別檢查在宣告時完成，這裡只負責攤平。
+  // The types were checked at declaration. This only flattens.
   const add = (list: Items<never>, prefix: string, inherited: readonly AnyStep[]) => {
     for (const item of Object.values(list) as Item<never>[]) {
       if (item.kind === "group") addGroup(item, prefix, inherited);
@@ -123,7 +128,7 @@ export function assemble(
   );
   const siteSteps = groups.find((s) => s.prefix.length === 0)?.steps ?? [];
 
-  /** 決定由哪些步驟和 handler 回應，沒有路由符合時也一樣。 */
+  /** Decides which steps and handler answer a request, even if no route matches. */
   const resolve: Resolve = (method, path) => {
     const reject = (steps: readonly AnyStep[], error: HttpError): Endpoint => ({
       steps,

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { connect } from "node:net";
 import { createServer } from "../src/index.ts";
 
-// 這兩個測試要等超過 Bun 的閒置逾時（10 秒），所以比較慢。
+// These two tests wait longer than Bun's idle timeout of 10 seconds, so they're slow.
 test("執行超過閒置逾時的 handler 不會被斷線", async () => {
   const server = createServer(
     {

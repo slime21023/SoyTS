@@ -1,9 +1,9 @@
-// 把 Swagger UI 的檔案以字串編進 dist/index.js，各種運行時都能直接匯入。
+// Embeds the files of Swagger UI in dist/index.js as strings, so that every runtime can import it.
 import { cp } from "node:fs/promises";
 
 await Bun.build({ entrypoints: ["src/index.ts"], outdir: "dist", target: "browser" });
 
-// 內嵌的程式碼是 Apache-2.0，發佈時要附上授權聲明。
+// The embedded code is under Apache-2.0, so the package has to include its license.
 const source = "node_modules/swagger-ui-dist";
 await cp(`${source}/LICENSE`, "dist/swagger-ui.LICENSE.txt");
 await cp(`${source}/NOTICE`, "dist/swagger-ui.NOTICE.txt");

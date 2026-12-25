@@ -99,7 +99,7 @@ test("別處的路由能回應受保護的前綴時，建立 app 就報錯", () 
 
   expect(() => createApp([admin, get("/:page").handle(ok)])).toThrow(GuardBypassError);
   expect(() => createApp([admin, bypassing("/admin/login")])).not.toThrow();
-  // 多標了不需要的例外也是錯誤。
+  // Listing an exception that isn't needed is also an error.
   expect(() => createApp([admin, bypassing("/public")])).toThrow(GuardBypassError);
 });
 
@@ -233,7 +233,7 @@ test("宣告寫到一半可以共用，彼此不影響", async () => {
   const base = get("/a").use(() => void calls.push("shared"));
   const app = createApp({
     one: base.use(() => void calls.push("one")).handle(() => new Response()),
-    // 同一個物件換路徑前綴再用一次。
+    // Use the same object again under another prefix.
     other: group("/b", [], { two: base.handle(() => new Response()) }),
   });
   await call(app, "/b/a");

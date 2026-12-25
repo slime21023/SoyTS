@@ -1,10 +1,11 @@
 import { generate, watch } from "./openapi.ts";
 
 /**
- * 型別檢查後執行 entry，檔案變動就重啟。監看、檢查和重啟都由 Bun 處理，
- * 重啟前舊程序會收到 SIGTERM。
+ * Checks types, runs the entry, and restarts it when a file changes. Bun does the watching,
+ * checking, and restarting. It sends SIGTERM to the old process first.
  *
- * openapi 是產生文件的 entry。文件有變動才會寫檔，app 匯入了它就跟著重啟。
+ * `openapi` is the entry that generates the document. The file is written only if the document
+ * changes, and the app restarts because it imports the file.
  */
 export async function dev(entry: string, openapi?: string): Promise<number> {
   for (const path of openapi === undefined ? [entry] : [entry, openapi]) {
@@ -12,17 +13,18 @@ export async function dev(entry: string, openapi?: string): Promise<number> {
     console.error(`找不到 ${path}`);
     return 1;
   }
-  // 第一次執行時還沒有文件，app 會匯入失敗，所以先產生。失敗時照常啟動，等使用者修正。
+  // Without a document, the app's import would fail on the first run, so generate it first. If that
+  // fails, start anyway and wait for a fix.
   if (openapi !== undefined) await generate(openapi);
   const generator = openapi === undefined ? undefined : watch(openapi);
   const child = Bun.spawn([process.execPath, "--watch", "--check", "--no-clear-screen", entry], {
     stdio: ["inherit", "inherit", "inherit"],
   });
 
-  // 終端機的 Ctrl+C 會直接送到子程序，這裡只要不先結束。
-  // 再轉送一次的話，子程序會當成第二次訊號而強制結束。
+  // Ctrl+C in a terminal goes straight to the child process, so this process only has to stay
+  // alive. If it forwarded the signal, the child would see a second one and exit at once.
   const wait = () => {};
-  // Windows 的 kill 是強制結束，會跳過平順關閉，所以不轉送。
+  // On Windows, kill() ends the process at once and skips the clean shutdown, so don't forward it.
   const forward = () => {
     if (process.platform !== "win32") child.kill("SIGTERM");
   };

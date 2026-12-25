@@ -63,10 +63,10 @@ test("外層前綴的參數和 * 參數", async () => {
 });
 
 export function typeChecks() {
-  // @ts-expect-error 沒有給 user
+  // @ts-expect-error user is missing
   send(rename, { params: { id: "1" } });
-  // @ts-expect-error 沒有給路徑參數
+  // @ts-expect-error the path parameter is missing
   send(rename, { given: { user: "ann" } });
-  // @ts-expect-error 兩者都沒有給
+  // @ts-expect-error both are missing
   send(rename);
 }

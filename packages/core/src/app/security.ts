@@ -5,7 +5,7 @@ interface OAuthFlow {
   refreshUrl?: string;
 }
 
-/** 一種登入方式，格式是 OpenAPI 3.1 的 Security Scheme。 */
+/** A way to sign in, in the format of an OpenAPI 3.1 security scheme. */
 export type SecurityScheme = { description?: string } & (
   | { type: "http"; scheme: string; bearerFormat?: string }
   | { type: "apiKey"; in: "header" | "cookie" | "query"; name: string }
@@ -22,14 +22,16 @@ export type SecurityScheme = { description?: string } & (
     }
 );
 
-/** 名稱對應登入方式。有多個時，符合其中一種即可。 */
+/** Security schemes by name. If there are several, any of them is enough. */
 export type SecuritySchemes = Readonly<Record<string, SecurityScheme>>;
 
 const described = new WeakMap<object, SecuritySchemes>();
 
 /**
- * 標明 guard 接受哪些登入方式，經過它的路由在 OpenAPI 文件裡就會列為需要登入。
- * 只用來產生文件，不會檢查請求。回傳原本的 guard，不影響稽核。
+ * Describes which credentials a guard accepts, so that the OpenAPI document lists its routes as
+ * needing sign-in.
+ *
+ * It doesn't check requests. It returns the same guard, so the audit isn't affected.
  */
 export function describeSecurity<G extends Guard<never>>(guard: G, schemes: SecuritySchemes): G {
   const names = Object.keys(schemes);
@@ -43,7 +45,7 @@ export function describeSecurity<G extends Guard<never>>(guard: G, schemes: Secu
   return guard;
 }
 
-/** 各個 guard 接受的登入方式。同一個 guard 出現多次只算一次。 */
+/** The schemes of each guard. A guard that appears more than once counts once. */
 export function securityOf(steps: readonly AnyStep[]): SecuritySchemes[] {
   return [...new Set(steps)]
     .map((step) => described.get(step))

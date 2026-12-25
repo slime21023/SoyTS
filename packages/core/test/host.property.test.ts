@@ -53,7 +53,7 @@ test("訊號不論何時到達，啟動過的元件都會關閉，結束代碼�
         const failed = messages.includes("啟動失敗");
         const interrupted = !failed && !messages.includes("服務已啟動");
         seen[failed ? "failed" : interrupted ? "interrupted" : "clean"]++;
-        // 真正的 exit 會結束程序，所以只看第一次。
+        // A real exit ends the process, so only the first one counts.
         assert.equal(exits[0], failed ? 1 : 0);
         assert.deepEqual([...up], [], "有元件沒關閉");
       },
@@ -63,7 +63,7 @@ test("訊號不論何時到達，啟動過的元件都會關閉，結束代碼�
   assert.ok(Math.min(...Object.values(seen)) > RUNS / 50, JSON.stringify(seen));
 }, 60_000);
 
-// 沒有人處理的 rejection 會結束 Node.js 程序。bun test 遇到時會讓測試失敗。
+// An unhandled rejection ends a Node.js process. bun test fails the test when there is one.
 test("bestEffortStop 不論元件如何失敗、期限何時到，都不丟出錯誤", async () => {
   await fc.assert(
     fc.asyncProperty(

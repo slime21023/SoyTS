@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { test } from "node:test";
 
-// Windows 無法從外部送 SIGTERM 給子程序，所以在子程序裡自己觸發。
+// On Windows, a parent process can't send SIGTERM, so the child process triggers it itself.
 function execute(script: string): Promise<{ code: number; output: string }> {
   return new Promise((resolve) => {
     const child = execFile(
@@ -31,7 +31,7 @@ test("收到訊號後關閉元件，代碼是 0", async () => {
 
 test("啟動逾時會關閉已啟動的元件，代碼是 1", async () => {
   const result = await execute(`${prelude}
-  // 沒有任何連線或計時器，只有啟動期限讓程序存活。
+  // There are no connections or timers. Only the startup time limit keeps the process alive.
   const stuck = { start: (signal) => new Promise((_, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason));
   }) };

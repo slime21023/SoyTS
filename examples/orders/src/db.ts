@@ -1,4 +1,4 @@
-// 資料層的 interface 由 app 定義。這裡是記憶體實作。
+// The app defines the interface of its data layer. This implementation keeps everything in memory.
 import { HttpError } from "@soyts/core";
 
 export interface User {
@@ -16,10 +16,12 @@ export interface Order {
   status: "open" | "cancelled";
 }
 
-/** commit 或 rollback 之後再使用不可以寫入：逾時後 handler 仍可能繼續執行。 */
+/**
+ * Must not write after a commit or rollback, because the handler can keep running after a timeout.
+ */
 export interface Tx {
   insert(order: Omit<Order, "id" | "status">): Promise<Order>;
-  /** commit 時訂單已經不是 open 就失敗。 */
+  /** The commit fails if the order is no longer open by then. */
   cancel(id: string): Promise<Order>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
@@ -31,7 +33,7 @@ export interface Database {
   order(id: string): Promise<Order | undefined>;
   ordersOf(userId: string): Promise<Order[]>;
   allOrders(): Promise<Order[]>;
-  /** 目前的訂單，之後每次改變再給一次。signal 中止時結束。 */
+  /** Yields the current order, and again after every change. Ends when `signal` aborts. */
   watchOrder(id: string, signal: AbortSignal): AsyncIterable<Order>;
   begin(): Promise<Tx>;
 }
@@ -70,7 +72,7 @@ export function memoryDatabase(users: readonly User[]): Database {
       }
     },
     async begin() {
-      // 寫入先放著，commit 才生效。
+      // Writes are held back until the commit.
       const inserted: Order[] = [];
       const cancelled: string[] = [];
       return {
@@ -85,7 +87,7 @@ export function memoryDatabase(users: readonly User[]): Database {
           return { ...order, status: "cancelled" };
         },
         async commit() {
-          // 先全部檢查再寫入，不會只寫一半。
+          // Check everything before writing, so that a commit is never half done.
           for (const id of cancelled) {
             const currentStatus = orders.get(id)?.status;
             if (currentStatus === "open") continue;

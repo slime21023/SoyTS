@@ -19,7 +19,7 @@ export function canonicalSegment(raw: string): string | undefined {
       return;
     }
     // Everything but literals must arrive encoded, and control characters not at all.
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: 就是要拒絕控制字元
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
     if (!literalOnly.test(raw.replace(/%[0-9A-Fa-f]{2}/g, "")) || /[\0-\x1f\x7f]/.test(decoded))
       return;
     text = "";

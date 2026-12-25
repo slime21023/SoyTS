@@ -39,15 +39,16 @@ test("設定錯誤時啟動失敗，輸出欄位名稱但不含內容", async ()
   expect(output).not.toContain("s3cret-value");
 });
 
-// Windows 無法從外部送這些訊號給子程序。
+// On Windows, a parent process can't send these signals.
 test.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM"] as const)(
   "收到 %s 後正常關閉",
   async (signal) => {
     const child = Bun.spawn([executable], { env: { ...process.env, PORT: "0" }, stdout: "pipe" });
-    // 印出第一行代表服務已啟動，此時訊號處理要已經註冊好。
+    // The first line of output means that the service is up. The signal handlers must be registered
+    // by then.
     await child.stdout.getReader().read();
     child.kill(signal);
-    // 沒有處理訊號時程序會被直接終止，代碼不會是 0。
+    // Without a signal handler, the process would be killed, and the code wouldn't be 0.
     expect(await child.exited).toBe(0);
   },
 );

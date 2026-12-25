@@ -8,10 +8,10 @@ coverage/
 .env
 .dev-test/
 
-# 本機的原型，不提交
+# Local prototype, never committed
 router-prototype/
 
-# wrangler 的暫存檔與本機 secret
+# Temporary files and local secrets of wrangler
 .wrangler/
 .dev.vars*
 

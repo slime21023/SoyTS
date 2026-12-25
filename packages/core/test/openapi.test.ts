@@ -16,7 +16,7 @@ const { get, post, on, group } = routes();
 const info = { title: "test", version: "1" };
 const problem = { $ref: "#/components/schemas/Problem" };
 
-/** 有內建 JSON Schema 轉換的 schema，不做驗證。 */
+/** A schema with built-in conversion to JSON Schema. It doesn't validate. */
 function schema(output: object, input: object = output): StandardSchemaV1 {
   const standard = {
     version: 1 as const,
@@ -34,7 +34,7 @@ const object = (properties: Record<string, object>, extra: object = {}) => ({
 });
 const string = { type: "string" };
 
-// biome-ignore lint/suspicious/noExplicitAny: 測試直接讀取巢狀的 JSON
+// biome-ignore lint/suspicious/noExplicitAny: the tests read nested JSON directly
 const generate = (...items: Item<Base>[]): any => openapi(createApp(items), { info });
 const handler = () => new Response();
 const jsonOf = (response: { content: Record<string, { schema: unknown }> }) =>
@@ -129,7 +129,7 @@ test("form 沒有檔案時也列出 urlencoded，用 $ref 引用的檔案也認�
     );
   const both = ["multipart/form-data", "application/x-www-form-urlencoded"];
   expect(typesOf(object({ item: string }))).toEqual(both);
-  // 遞迴的定義要能結束。
+  // Recursive definitions have to end.
   const node = object({ next: { $ref: "#/$defs/Node" } });
   expect(typesOf({ ...object({ node: { $ref: "#/$defs/Node" } }), $defs: { Node: node } })).toEqual(
     both,
@@ -172,7 +172,7 @@ test("宣告的錯誤：字串是說明，schema 是 problem+json 的額外欄�
     required: ["type", "title", "status", "left"],
     additionalProperties: false,
   });
-  // 只改說明，保留框架更明確的格式。
+  // Changes only the description and keeps the framework's more specific format.
   expect(responses[422].description).toBe("欄位錯誤");
   expect(problemOf(responses[422])).toEqual({ $ref: "#/components/schemas/ValidationProblem" });
 });
@@ -255,7 +255,7 @@ test("登入方式取自路由經過的 guard，沒有經過的路由是公開�
     expect(document.paths[path].get.security).toBeUndefined();
     expect(document.paths[path].get.responses[401]).toBeUndefined();
   }
-  // 同一個 guard 的登入方式擇一，不同 guard 的都要符合。
+  // Any scheme of one guard is enough, but every guard has to be satisfied.
   const me = document.paths["/me"].get;
   expect(me.security).toEqual([{ bearer: [] }, { session: [] }]);
   expect(me.responses[401].description).toBe("Unauthorized");

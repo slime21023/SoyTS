@@ -1,6 +1,6 @@
 import type { Lifecycle } from "@soyts/core";
 
-/** app 需要的能力用 interface 描述，實作可以替換。 */
+/** What the app needs, as an interface, so the implementation can be replaced. */
 export interface VisitCounter extends Lifecycle {
   next(name: string): number;
 }

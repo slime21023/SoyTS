@@ -13,16 +13,17 @@ const usage = `用法：
   soyts --help
   soyts --version`;
 
-// Bun 只給警告，但執行檔會少掉要動態載入的程式碼，所以視為錯誤。
-// TS100064：import() 或 require() 的路徑不是常數。
-// TS100082：建置期無法判斷 new Worker() 從哪個檔案啟動。
+// Bun only warns about these, but the executable would lack the code that's loaded dynamically, so
+// they count as errors.
+// TS100064: the path of an import() or require() isn't a constant.
+// TS100082: the build can't tell which file a new Worker() starts from.
 const fatalWarnings = ["TS100064", "TS100082"];
 
 export interface BuildCommand {
   name: "build";
   entry: string;
   outfile: string;
-  /** 編譯前先產生 OpenAPI 文件的 entry。 */
+  /** Entry that generates the OpenAPI document before the build. */
   openapi?: string;
 }
 
@@ -33,13 +34,13 @@ export type Command =
   | { name: "help" }
   | { name: "version" };
 
-/** 解析命令列參數。指令格式不對時回傳 undefined。 */
+/** Parses the command line. Returns undefined if the command is invalid. */
 export function parseCommand(argv: string[]): Command | undefined {
   let parsed: ReturnType<typeof readArgs>;
   try {
     parsed = readArgs(argv);
   } catch {
-    // 不認識的選項，或選項缺少值。
+    // An unknown option, or an option without its value.
     return undefined;
   }
   const { values, positionals } = parsed;
@@ -91,7 +92,7 @@ async function build({ entry, outfile, openapi }: BuildCommand): Promise<number>
     fatalWarnings.some((code) => log.message.startsWith(`${code}:`)),
   );
   if (fatal) {
-    // 有警告時 Bun 仍會寫出執行檔，刪掉以免被當成可用的產物。
+    // Bun writes the executable even with warnings. Delete it so that nobody uses it.
     await Promise.all(result.outputs.map((output) => rm(output.path, { force: true })));
     console.error("建置失敗：執行檔不可在執行期動態載入程式碼");
     return 1;

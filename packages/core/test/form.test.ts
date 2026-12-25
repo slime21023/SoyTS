@@ -16,7 +16,7 @@ const fields: StandardSchemaV1<unknown, Fields> = {
   },
 };
 
-/** 把收到的欄位寫成 JSON，檔案寫成 [名稱, 類型, 內容]。 */
+/** Writes the fields as JSON, with each file as [name, type, content]. */
 async function describeFields({ form }: { form: Fields }) {
   const show = async (value: string | File) =>
     typeof value === "string" ? value : [value.name, value.type, await value.text()];
@@ -175,10 +175,10 @@ test("send 原樣送出 Blob", async () => {
   expect(await (await send(raw, { body })).text()).toBe("application/pdf %PDF");
 });
 
-// 以下只做型別檢查，不會執行。
+// Only for type checks. This never runs.
 export function typeChecks() {
   post("/")
     .form(fields)
-    // @ts-expect-error 宣告的是 form，沒有 body
+    // @ts-expect-error the route declares form, so there's no body
     .handle((c) => Response.json(c.body));
 }

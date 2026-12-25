@@ -11,16 +11,16 @@ export interface Deps {
   db: Database;
   tokens: Tokens;
   logger: Logger;
-  /** 可以從瀏覽器呼叫的網站。 */
+  /** Websites that may call the API from a browser. */
   corsOrigins?: readonly string[];
-  /** 省略時不提供 OpenAPI 文件。 */
+  /** Leave this out to serve no OpenAPI document. */
   docs?: { path: string; pagePath: string; document: object };
 }
 
 const { get, post, group } = routes();
 
 export function createOrdersApp({ db, tokens, logger, corsOrigins = [], docs }: Deps) {
-  // guard 建立一次再共用：稽核比對的是函式本身。
+  // Create the guard once and share it, because the audit compares functions by identity.
   const requireUser = requireUserWith(db, tokens);
 
   const admin = {
@@ -34,11 +34,12 @@ export function createOrdersApp({ db, tokens, logger, corsOrigins = [], docs }: 
       .handle(loginWith(db, tokens)),
     group("/orders", [requireUser], orderRoutes(db)),
     group("/admin", [requireUser, requireAdmin], admin),
-    // 受保護前綴裡的公開路由要寫在 group 外面，並標明例外。
+    // A public route under a protected prefix goes outside the group and marks the exception.
     get("/admin/login", { bypasses: ["/admin"], hidden: true }).handle(
       () => new Response("用 POST /login 登入"),
     ),
-    // 文件會列出管理區的路由。不想公開時，把這兩條路由放進有 guard 的 group。
+    // The document lists the admin routes. To keep them private, move these two routes into a group
+    // with a guard.
     ...(docs
       ? [
           get(docs.path, { hidden: true }).handle(() => Response.json(docs.document)),
@@ -46,7 +47,7 @@ export function createOrdersApp({ db, tokens, logger, corsOrigins = [], docs }: 
         ]
       : []),
   ];
-  // cors 放最前面，逾時的回應才會帶 CORS header。
+  // cors goes first so that a response after a timeout also has CORS headers.
   const steps = [cors({ origins: corsOrigins }), telemetry(), requestLog({ logger })] as const;
   return createApp([group("/", steps, site)], { logger });
 }

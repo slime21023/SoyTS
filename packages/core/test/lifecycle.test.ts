@@ -37,7 +37,7 @@ test("元件關閉逾時不會擋住其他元件", async () => {
   expect(calls).toContain("stop:db");
 });
 
-/** 不理會 signal，由測試決定何時啟動完成。 */
+/** Ignores the signal. The test decides when it has started. */
 function slow(name: string, calls: string[]) {
   const gate = Promise.withResolvers<void>();
   const slowPart: Lifecycle = {
