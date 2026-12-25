@@ -23,6 +23,7 @@ export const ordersService = (async ({ env, logger }) => {
       db,
       tokens,
       logger,
+      corsOrigins: config.CORS_ORIGINS,
       docs: { path: config.DOCS_PATH, document },
     }),
     port: config.PORT,

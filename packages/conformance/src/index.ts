@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import {
   type App,
+  cors,
   createApp,
+  HttpError,
   type Logger,
   routes,
   type ServeOptions,
@@ -76,7 +78,7 @@ function pendingApp(handle: (request: Request) => Promise<Response>) {
 const anything: StandardSchemaV1 = {
   "~standard": { version: 1, vendor: "conformance", validate: (value) => ({ value }) },
 };
-const { get, post: declarePost } = routes();
+const { get, post: declarePost, group } = routes();
 const limited = createApp(
   [
     declarePost("/", { maxBodyBytes: 1024 })
@@ -242,6 +244,31 @@ export const cases: readonly Case[] = [
         },
         { hostname: "127.0.0.1" },
       );
+    },
+  },
+  {
+    name: "瀏覽器的預檢不會被 guard 拒絕，被拒絕的請求帶有 CORS header",
+    run: (createServer) => {
+      const origin = "https://app.test";
+      const denied = () => {
+        throw new HttpError(401);
+      };
+      const app = createApp([
+        group("/", [cors({ origins: [origin] })], [group("/private", [denied], [])]),
+      ]);
+      return serving(createServer, app, async (server) => {
+        const url = new URL("/private", server.url);
+        const preflight = await fetch(url, {
+          method: "OPTIONS",
+          headers: { origin, "access-control-request-method": "PUT" },
+        });
+        assert.equal(preflight.status, 204);
+        assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+        assert.equal(preflight.headers.get("access-control-allow-methods"), "PUT");
+        const response = await fetch(url, { headers: { origin } });
+        assert.equal(response.status, 401);
+        assert.equal(response.headers.get("access-control-allow-origin"), origin);
+      });
     },
   },
   {

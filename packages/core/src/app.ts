@@ -1,5 +1,6 @@
 import { getClientAddress, setClientAddress } from "./client-address.ts";
 import type { Base } from "./context.ts";
+import { assertCorsFirst, assertNoCors } from "./cors.ts";
 import { HttpError, toProblemResponse } from "./errors.ts";
 import {
   assertLimits,
@@ -88,6 +89,7 @@ export function createApp(
     const path = join(prefix, route.path) || "/";
     const steps = [...inherited, ...route.steps];
     checkMethod(method);
+    assertNoCors(`${method} ${path}`, route.steps);
     assertLimits({ ...defaults, ...limits });
     routes.push({ method, path, endpoint: { steps, handler, route: path, limits } });
     infos.push({ method, path, schemas, options });
@@ -106,6 +108,7 @@ export function createApp(
       throw new SyntaxError(`前綴 "${path || "/"}" 被宣告了兩次`);
     }
     const steps = [...inherited, ...group.steps];
+    assertCorsFirst(path || "/", steps);
     groups.push({ label: path || "/", prefix: segs, guards: guardsOf(steps), steps });
     add(group.items, path, steps);
   };
@@ -203,7 +206,6 @@ export function createApp(
       try {
         // wrap 自己卡住時由這一層回應。
         response = await until(() => run(chain, c), deadline, { yieldFirst: true });
-        if (!(response instanceof Response)) throw new TypeError("handler 必須回傳 Response");
         failure = chain.failure;
         response = withDefaultHeaders(request, response);
       } catch (error) {

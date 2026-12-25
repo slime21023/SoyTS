@@ -2,6 +2,7 @@ export { type App, type AppOptions, type AssembledApp, createApp, type RouteInfo
 export { bestEffortStop } from "./best-effort.ts";
 export { getClientAddress, setClientAddress } from "./client-address.ts";
 export type { Base, Context } from "./context.ts";
+export { type CorsOptions, cors } from "./cors.ts";
 export {
   HttpError,
   type HttpErrorOptions,
