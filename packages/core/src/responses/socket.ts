@@ -1,5 +1,5 @@
-import { HttpError, ValidationError } from "./errors.ts";
-import type { Logger } from "./logger.ts";
+import type { Logger } from "../logger.ts";
+import { HttpError, ValidationError } from "../request/errors.ts";
 
 /** 文字訊息是字串，二進位訊息是 Uint8Array。 */
 export type SocketMessage = string | Uint8Array;

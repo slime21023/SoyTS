@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { noConnection } from "../src/connection.ts";
+import { noConnection } from "../src/app/connection.ts";
 import { createApp, events, HttpError, routes, type StandardSchemaV1 } from "../src/index.ts";
 
 const { get } = routes();

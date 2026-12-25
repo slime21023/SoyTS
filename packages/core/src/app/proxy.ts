@@ -1,4 +1,4 @@
-import type { App } from "./app.ts";
+import type { App } from "./connection.ts";
 import { type Connection, noConnection, serve } from "./connection.ts";
 
 export interface ProxyOptions {

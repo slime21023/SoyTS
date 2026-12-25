@@ -61,6 +61,27 @@ for (const root of ["packages/core/src/router", "packages/core/test/router"]) {
   }
 }
 
+// core 的目錄由底層到上層。只能匯入自己或更底層的目錄，根目錄的進入點不受限制。
+const layers = ["router", "request", "steps", "responses", "app", "service"];
+const source = "packages/core/src";
+for await (const file of new Bun.Glob("*/**/*.ts").scan(source)) {
+  const path = file.replaceAll("\\", "/");
+  const layer = layers.indexOf(path.split("/")[0] as string);
+  if (layer === -1) {
+    violations.push(`${source}/${path}：新目錄要先在 scripts/check-boundaries.ts 登記`);
+    continue;
+  }
+  const text = await Bun.file(`${source}/${path}`).text();
+  for (const [, specifier] of text.matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)) {
+    const target = new URL(specifier as string, `file:///${path}`).pathname.slice(1);
+    // logger 是共用的 interface。
+    if (target === "logger.ts" || layers.slice(0, layer + 1).includes(target.split("/")[0] ?? "")) {
+      continue;
+    }
+    violations.push(`${source}/${path} 不可匯入上層的 ${target}`);
+  }
+}
+
 if (violations.length > 0) {
   console.error(violations.join("\n"));
   process.exit(1);

@@ -1,18 +1,18 @@
-import type { Base, Checked, Context } from "./context.ts";
-import { assertOrigin } from "./cors.ts";
-import type { Limits } from "./limits.ts";
-import type { AnyStep, Reserved, Wrap } from "./pipeline.ts";
-import type { Responses, Result } from "./reply.ts";
-import type { Params } from "./router/pattern.ts";
+import type { Base, Checked, Context } from "../request/context.ts";
+import type { Limits } from "../request/limits.ts";
+import type { AnyStep, Reserved, Wrap } from "../request/pipeline.ts";
+import type { Responses, Result } from "../responses/reply.ts";
 import {
   assertSocketLimits,
   checkHandshake,
   type Socket,
   type SocketLimits,
   SocketResponse,
-} from "./socket.ts";
-import type { InferInput, InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
-import { body, cookies, form, headers, pathParams, query, stream } from "./validation.ts";
+} from "../responses/socket.ts";
+import type { Params } from "../router/pattern.ts";
+import { assertOrigin } from "../steps/cors.ts";
+import type { InferInput, InferOutput, StandardSchemaV1 } from "../steps/standard-schema.ts";
+import { body, cookies, form, headers, pathParams, query, stream } from "../steps/validation.ts";
 
 export interface RouteOptions extends Partial<Limits> {
   /** 允許這條路由在不具備其 guard 的情況下回應的前綴，例如登入頁。 */

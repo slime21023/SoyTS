@@ -22,6 +22,21 @@ flowchart TB
 箭頭表示「使用」。`adapter-workers` 是次要平台，沒有 `run`，直接接上 app，見 [workers.md](workers.md)。
 其他套件都是選用或開發工具，見 [packages.md](packages.md)。
 
+### `core` 的目錄
+
+由底層到上層排列，只能匯入自己或更底層的目錄，`scripts/check-boundaries.ts` 會檢查。
+
+| 目錄 | 內容 |
+|---|---|
+| `router/` | 比對路徑、正規化、稽核。有形式化規格，不匯入目錄以外的檔案 |
+| `request/` | 執行步驟、錯誤、時限與大小上限、請求 ID |
+| `steps/` | 內建的步驟：驗證、`cors`、`requestLog`，以及 `wrap` |
+| `responses/` | `reply`、SSE、WebSocket |
+| `app/` | 宣告路由、組裝（`assemble.ts`）、處理請求（`respond.ts`）、代理 |
+| `service/` | 啟動與關閉、定時任務 |
+
+根目錄的 `index.ts`、`host.ts`、`openapi.ts`、`testing.ts` 是對外的四個進入點。`index.ts` 給寫 app 的人，`host.ts` 給寫 adapter 的人。
+
 ## 五個概念
 
 | 概念 | 說明 |

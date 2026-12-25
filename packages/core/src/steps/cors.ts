@@ -1,8 +1,8 @@
-import type { Base } from "./context.ts";
-import { toProblemResponse } from "./errors.ts";
-import type { AnyStep, Wrap } from "./pipeline.ts";
-import { requestIdHeader } from "./request-id.ts";
-import { editHeaders } from "./response-headers.ts";
+import type { Base } from "../request/context.ts";
+import { toProblemResponse } from "../request/errors.ts";
+import type { AnyStep, Wrap } from "../request/pipeline.ts";
+import { requestIdHeader } from "../request/request-id.ts";
+import { editHeaders } from "../request/response-headers.ts";
 
 export interface CorsOptions {
   /** 允許的來源，例如 `["https://app.example.com"]`。`"*"` 代表任何網站都能讀取回應。 */

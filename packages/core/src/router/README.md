@@ -1,7 +1,7 @@
 # router
 
 路由的比對、正規化和稽核。這個目錄不匯入目錄以外的任何東西（`scripts/check-boundaries.ts` 會檢查），
-使用者是 `createApp`，還有測試工具 `send`。
+使用者是 `app/` 的組裝和請求處理，還有測試工具 `send`。
 
 ## 實作與規格的對應
 

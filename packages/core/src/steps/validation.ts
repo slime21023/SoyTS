@@ -1,4 +1,4 @@
-import { HttpError, ValidationError, type ValidationIssue } from "./errors.ts";
+import { HttpError, ValidationError, type ValidationIssue } from "../request/errors.ts";
 import type { InferOutput, SchemaIssue, StandardSchemaV1 } from "./standard-schema.ts";
 
 /** 用 schema 驗證一個值。失敗時丟出 ValidationError。 */

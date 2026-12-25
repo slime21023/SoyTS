@@ -1,3 +1,5 @@
+// 這裡的 zone 和 scope 都來自 `group`，名稱和規格一致：
+// zone 是有 guard 的前綴，用來稽核路由；scope 是沒有路由符合時（404、405）要執行的步驟。
 import type { Pattern, Seg } from "./pattern.ts";
 
 /** 稽核只比較 guard 是不是同一個函式，不呼叫它。 */

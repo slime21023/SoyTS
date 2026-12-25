@@ -1,4 +1,4 @@
-import type { AnyStep, Guard } from "./pipeline.ts";
+import type { AnyStep, Guard } from "../request/pipeline.ts";
 
 interface OAuthFlow {
   scopes: Readonly<Record<string, string>>;

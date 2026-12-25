@@ -1,6 +1,6 @@
 import { Cron } from "croner";
+import type { Logger } from "../logger.ts";
 import type { Lifecycle } from "./lifecycle.ts";
-import type { Logger } from "./logger.ts";
 
 export interface Job {
   name: string;

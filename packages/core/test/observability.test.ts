@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   createApp,
   createJsonLogger,
-  getRequestId,
   HttpError,
   type Logger,
   requestLog,
@@ -34,7 +33,7 @@ function setup() {
         "/",
         [requestLog({ logger })],
         [
-          get("/users/:id").handle((c) => new Response(getRequestId(c.request))),
+          get("/users/:id").handle((c) => new Response(c.requestId)),
           get("/shared").handle(() => shared),
           get("/forbidden").handle(() => {
             throw new HttpError(403);
