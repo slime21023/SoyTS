@@ -122,3 +122,19 @@ test("bestEffortStop 逾時只記警告", async () => {
   expect(await f.exited).toBe(0);
   expect(f.calls).toContain("warn:元件沒有正常關閉");
 });
+test("連線沒有自己結束時，在期限前切斷，元件仍會關閉，代碼 0", async () => {
+  const f = fake();
+  const host: Host = {
+    ...f.host,
+    createServer: (...args) => ({
+      ...f.host.createServer(...args),
+      stop: (signal) =>
+        new Promise((resolve) => signal?.addEventListener("abort", () => resolve())),
+    }),
+  };
+  const define = () => ({ app, port: 1, parts: [db(f.calls)], shutdownTimeoutMs: 200 });
+  await runOn(host, define, f);
+  f.signal();
+  expect(await f.exited).toBe(0);
+  expect(f.calls.slice(-3)).toEqual(["warn:關閉時切斷了還沒結束的連線", "stop:db", "exit:0"]);
+});
