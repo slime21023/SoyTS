@@ -75,6 +75,8 @@ export function createServer(app: App, options: ServeOptions): Server {
         port: options.port,
         ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
         idleTimeout: idleSeconds,
+        // Bun 預設超過 128 MB 就自己回 413，路由放寬的 maxBodyBytes 會沒有作用。上限由 app 控制。
+        maxRequestBodySize: Number.POSITIVE_INFINITY,
         fetch: async (request, self) => {
           // 否則執行超過閒置秒數的 handler 會被直接斷線。時限由 app 控制。
           self.timeout(request, 0);

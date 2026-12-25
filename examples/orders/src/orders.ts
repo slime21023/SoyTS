@@ -1,4 +1,4 @@
-import { HttpError, routes } from "@soyts/core";
+import { HttpError, routes, validate } from "@soyts/core";
 import * as v from "valibot";
 import { loadOwnOrderFrom, type SignedIn, transactionOn } from "./auth.ts";
 import type { Database, Order, Tx, User } from "./db.ts";
@@ -6,6 +6,11 @@ import type { Database, Order, Tx, User } from "./db.ts";
 export const NewOrder = v.object({
   item: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
   quantity: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)),
+});
+
+/** CSV 檔，每行是「品項,數量」。 */
+export const OrderImport = v.object({
+  file: v.pipe(v.file(), v.maxSize(64 * 1024)),
 });
 
 /** 回應裡的訂單。 */
@@ -40,6 +45,10 @@ export function orderRoutes(db: Database) {
       .body(NewOrder)
       .wrap(transaction)
       .handle(createOrder),
+    import: post("/import", { responses: { 201: v.array(OrderView) } })
+      .form(OrderImport)
+      .wrap(transaction)
+      .handle(importOrders),
     show: get("/:id", { responses: ownOrder })
       .use(loadOwnOrder)
       .handle((c) => Response.json(c.order)),
@@ -53,6 +62,23 @@ export function orderRoutes(db: Database) {
 export function createOrder(c: { user: User; tx: Tx; body: v.InferOutput<typeof NewOrder> }) {
   const order = c.tx.insert({ userId: c.user.id, ...c.body });
   return Response.json(order, { status: 201 });
+}
+
+/** 有一行不合規就整批拒絕。 */
+export async function importOrders(c: {
+  user: User;
+  tx: Tx;
+  form: v.InferOutput<typeof OrderImport>;
+}) {
+  const lines = (await c.form.file.text()).split(/\r?\n/).filter((line) => line.trim() !== "");
+  const rows = lines.map((line) => {
+    const comma = line.lastIndexOf(",");
+    return { item: line.slice(0, comma).trim(), quantity: Number(line.slice(comma + 1)) };
+  });
+  const orders = (await validate(v.array(NewOrder), rows)).map((order) =>
+    c.tx.insert({ userId: c.user.id, ...order }),
+  );
+  return Response.json(orders, { status: 201 });
 }
 
 function cancelOrder(c: { order: Order; tx: Tx }) {

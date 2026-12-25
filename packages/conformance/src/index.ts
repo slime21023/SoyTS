@@ -197,6 +197,49 @@ export const cases: readonly Case[] = [
       ),
   },
   {
+    name: "form 收到完整的檔案，檔名可以是中文",
+    run: (createServer) => {
+      const app = createApp([
+        declarePost("/", { maxBodyBytes: 8 * 1024 * 1024 })
+          .form(anything)
+          .handle(async (c) => {
+            const { note, file } = c.form as { note: string; file: File };
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const intact = bytes.every((byte, i) => byte === i % 251);
+            return Response.json([note, file.name, file.type, bytes.length, intact]);
+          }),
+      ]);
+      return serving(createServer, app, async (server) => {
+        // 所有的位元組都會出現，包含換行和零。
+        const bytes = Uint8Array.from({ length: 4 * 1024 * 1024 }, (_, i) => i % 251);
+        const body = new FormData();
+        body.set("note", "備註");
+        body.set("file", new File([bytes], "圖片.png", { type: "image/png" }));
+        const response = await fetch(server.url, { method: "POST", body });
+        assert.deepEqual(await response.json(), [
+          "備註",
+          "圖片.png",
+          "image/png",
+          bytes.length,
+          true,
+        ]);
+      });
+    },
+  },
+  {
+    name: "body 的大小只由 app 限制",
+    run: (createServer) => {
+      const app = createApp([
+        declarePost("/", { maxBodyBytes: Number.POSITIVE_INFINITY }).handle(() => new Response()),
+      ]);
+      return serving(createServer, app, async (server) => {
+        // 只宣告長度，不必真的送出 1 GB。
+        const head = "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000000000\r\n\r\n";
+        assert.equal(statusOf(await partial(server, head, false)), "200");
+      });
+    },
+  },
+  {
     name: "啟動前讀 url 會丟出錯誤，重複 stop 不會",
     run: async (createServer) => {
       const server = createServer({ fetch: () => new Response() }, { port: 0 });

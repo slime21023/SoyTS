@@ -18,17 +18,46 @@ export function body<S extends StandardSchemaV1>(schema: S) {
   };
 }
 
+/**
+ * 讀取並驗證 multipart/form-data，加進 c.form。欄位是字串或 File，重複出現的名稱會是陣列。
+ * 整個 body 會留在記憶體裡，大小上限由路由的 maxBodyBytes 決定。
+ */
+export function form<S extends StandardSchemaV1>(schema: S) {
+  return async function form(c: { request: Request }): Promise<{ form: InferOutput<S> }> {
+    return { form: await validate(schema, toFields(await readForm(c.request))) };
+  };
+}
+
+const mediaRange = /^(\*\/\*|[\w.+-]+\/(\*|[\w.+-]+))$/;
+
+/**
+ * 檢查 Content-Type，把還沒讀取的 body 加進 c.stream。內容不會留在記憶體裡。
+ * types 可以用 `image/*` 或 `*\/*`。
+ */
+export function stream(types: readonly string[]) {
+  if (types.length === 0) throw new TypeError("stream 至少要寫一種 Content-Type");
+  for (const type of types) {
+    if (!mediaRange.test(type)) throw new TypeError(`stream 的 Content-Type 不合法：${type}`);
+  }
+  const accepted = types.map((type) => type.toLowerCase());
+  return function stream(c: { request: Request }): { stream: ReadableStream<Uint8Array> } {
+    const given = mediaTypeOf(c.request);
+    const matches = (type: string) =>
+      type === "*/*" ||
+      type === given ||
+      (type.endsWith("/*") && given.startsWith(type.slice(0, -1)));
+    if (!accepted.some(matches)) {
+      throw new HttpError(415, { detail: `Content-Type 必須是 ${types.join("、")}` });
+    }
+    return { stream: c.request.body ?? new Blob([]).stream() };
+  };
+}
+
 /** 驗證 query string，加進 c.query。重複出現的名稱會是陣列。 */
 export function query<S extends StandardSchemaV1>(schema: S) {
   return async function query(c: { request: Request }): Promise<{ query: InferOutput<S> }> {
-    const search = new URL(c.request.url).searchParams;
-    const values = Object.fromEntries(
-      [...new Set(search.keys())].map((name) => {
-        const all = search.getAll(name);
-        return [name, all.length === 1 ? all[0] : all];
-      }),
-    );
-    return { query: await validate(schema, values) };
+    const { searchParams } = new URL(c.request.url);
+    return { query: await validate(schema, toFields(searchParams)) };
   };
 }
 
@@ -49,9 +78,42 @@ function describe({ message, path = [] }: SchemaIssue): ValidationIssue {
   };
 }
 
+/** 只出現一次的名稱是單一的值，重複的是陣列。只掃一次，欄位再多也不會變慢。 */
+function toFields<T>(entries: Iterable<[string, T]>): Record<string, T | T[]> {
+  const fields = new Map<string, T[]>();
+  for (const [name, value] of entries) {
+    const values = fields.get(name);
+    if (values) values.push(value);
+    else fields.set(name, [value]);
+  }
+  return Object.fromEntries(
+    [...fields].map(([name, values]) => [name, values.length === 1 ? (values[0] as T) : values]),
+  );
+}
+
+function mediaTypeOf(request: Request): string {
+  return request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+async function readForm(request: Request): Promise<[string, string | File][]> {
+  if (mediaTypeOf(request) !== "multipart/form-data") {
+    throw new HttpError(415, { detail: "Content-Type 必須是 multipart/form-data" });
+  }
+  // 先讀完再解析，才分得出是超過上限、用戶端斷線，還是格式錯誤。
+  const bytes = await request.arrayBuffer();
+  const headers = { "content-type": request.headers.get("content-type") as string };
+  let data: FormData;
+  try {
+    data = await new Response(bytes, { headers }).formData();
+  } catch (cause) {
+    throw new HttpError(400, { detail: "multipart/form-data 格式錯誤", cause });
+  }
+  // 沒有選檔案的欄位，瀏覽器會送出沒有名稱的空檔案。當成沒有這個欄位。
+  return [...data].filter(([, value]) => typeof value === "string" || value.name || value.size > 0);
+}
+
 async function readJson(request: Request): Promise<unknown> {
-  const mediaType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (!/^application\/([\w.-]+\+)?json$/.test(mediaType ?? "")) {
+  if (!/^application\/([\w.-]+\+)?json$/.test(mediaTypeOf(request))) {
     throw new HttpError(415, { detail: "Content-Type 必須是 JSON" });
   }
   const text = await request.text();

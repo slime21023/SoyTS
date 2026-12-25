@@ -36,7 +36,8 @@ export const createOrdersApp = (db: Database) =>
 |---|---|
 | `routes<C>()` | 取得宣告用的函式：`get`、`post`、`put`、`patch`、`delete`、`on(method)`、`group` |
 | `get(path, options?)` 等 | 開始宣告一條路由。選項：`bypasses`、`maxBodyBytes`、`timeoutMs`、`responses`、`hidden` |
-| `.body`、`.query`、`.pathParams` | 用 schema 驗證，結果放進 `c` 的同名欄位 |
+| `.body`、`.form`、`.query`、`.pathParams` | 用 schema 驗證，結果放進 `c` 的同名欄位 |
+| `.stream(...types)` | 檢查 Content-Type，把還沒讀取的 body 放進 `c.stream` |
 | `.use(guard)` | guard 是函式：回傳學到的資料，或丟出錯誤拒絕 |
 | `.wrap(step)` | 包住後面的步驟和 handler |
 | `.handle(handler)` | 寫上 handler，完成宣告。忘了寫會編譯失敗 |
@@ -107,6 +108,53 @@ const { get } = routes<SignedIn>();
 export const reports = [get("/mine").handle((c) => Response.json(c.user.id))];
 ```
 
+## 檔案上傳
+
+`.form(schema)` 讀取 `multipart/form-data`，結果放進 `c.form`。欄位是字串或標準的 `File`：
+
+```ts
+const Avatar = v.object({
+  title: v.string(),
+  file: v.pipe(v.file(), v.mimeType(["image/png", "image/jpeg"]), v.maxSize(5_000_000)),
+});
+
+post("/avatar", { maxBodyBytes: 6_000_000 })
+  .form(Avatar)
+  .handle(async (c) => {
+    await storage.put(crypto.randomUUID(), c.form.file.stream());
+    return new Response(null, { status: 204 });
+  });
+```
+
+- **預設上限是 1 MiB，要接收更大的檔案就調整 `maxBodyBytes`。** 它計算整個 body，要比檔案的上限大一些。
+- **整個 body 會留在記憶體裡。** 需要的記憶體可能是檔案大小的數倍，再乘上同時上傳的數量。大檔案用下面的串流。
+- 接收 body 的時間也算在 `timeoutMs`（預設 30 秒）裡，要讓慢速網路傳完就放寬。
+- 需要登入的上傳，把 guard 放在 `.form` 前面，沒有登入就不會讀取檔案。
+- **`file.name` 和 `file.type` 由用戶端決定，不可信任。** 不要拿檔名組路徑，存檔時自己產生名稱。格式很重要時檢查檔案內容。
+- 重複出現的名稱是陣列，只有一個時不是。接收多個檔案的欄位兩種都要接受：`v.union([v.file(), v.array(v.file())])`。
+- 文字欄位都是字串，數字要在 schema 裡轉換。
+- 沒有選檔案的欄位視為沒有送出，schema 用 `v.optional`。Workers 收到的是空字串，見 [deployment.md](deployment.md#cloudflare-workers)。
+- 格式錯誤回 400，超過上限回 413，不是 multipart 回 415，不符合 schema 回 422。
+- 一條路由只能宣告一個 `.body`、`.form` 或 `.stream`，否則宣告時報錯。
+
+### 大檔案
+
+讓用戶端直接用檔案內容當 body，用 `.stream` 寫出接受的 Content-Type。handler 邊收邊處理，不會整個留在記憶體裡：
+
+```ts
+put("/files/:id", { maxBodyBytes: 2 ** 30, timeoutMs: 600_000 })
+  .use(requireUser)
+  .stream("application/pdf", "image/*")
+  .handle(async (c) => {
+    await storage.put(c.params.id, c.stream);
+    return new Response(null, { status: 204 });
+  });
+```
+
+- 超過 `maxBodyBytes` 或用戶端斷線時，讀取會丟出錯誤。寫到一半的檔案要自己清掉。
+- 其他的 Content-Type 回 415。`*/*` 接受任何內容。Content-Type 由用戶端決定，格式很重要時要檢查內容。
+- 檔案以外的資料放在路徑或 query string，用 `.pathParams`、`.query` 驗證，也會列入 OpenAPI 文件。
+
 ## CORS
 
 前端和 API 不在同一個來源（協定、主機、port 任一不同）時，把 `cors` 放在 `group` 的第一個步驟：
@@ -133,7 +181,7 @@ group("/", [cors({ origins: ["https://app.example.com"] }), telemetry(), request
 
 ## OpenAPI 文件
 
-請求格式取自 `.body`、`.query`、`.pathParams`。回應用 `responses` 依狀態碼宣告：
+請求格式取自 `.body`、`.form`、`.stream`、`.query`、`.pathParams`。回應用 `responses` 依狀態碼宣告：
 
 ```ts
 const OutOfStock = v.pipe(v.object({ left: v.number() }), v.description("庫存不足"));
@@ -152,7 +200,7 @@ post("/", { responses: { 201: Order, 404: "找不到商品", 409: OutOfStock } }
 | schema | `application/json` 的格式 | `HttpError` 的 `extensions`，會加上 `type`、`title`、`status`、`detail` |
 
 - schema 自己的 description 會成為回應的說明。同一個狀態碼有多種格式時用 union。3xx 只能寫字串。
-- 有驗證的路由自動列出 422，有 body 的再加上 400、413、415。宣告同一個狀態碼的 schema 時，兩種格式並列。
+- 有驗證的路由自動列出 422，有 `.body`、`.form` 或 `.stream` 的列出 400、413、415。宣告同一個狀態碼的 schema 時，兩種格式並列。
 - 每條路由都有 `default`，代表其他錯誤，例如 guard 丟出的 403。要單獨列出就寫進 `responses`，共用的部分用物件展開。
 - **`responses` 只用來產生文件，執行時不檢查 handler 是否照著回傳。**
 - `hidden: true` 的路由不列入文件。
@@ -197,6 +245,7 @@ expect(response.status).toBe(422);
 ```
 
 - `given` 是外層 `group` 會提供的資料，`params` 是路徑參數。漏給時編譯失敗。
+- `body` 以 JSON 送出。測試上傳時給 `FormData` 或 `Blob`，會原樣送出。
 - 驗證、步驟、時限與錯誤轉換都和正式執行相同。5xx 的原因寫進 `logger`，預設是 `console`。
 - **`send` 不執行外層 `group` 的步驟，不能證明路由受到保護。**
 

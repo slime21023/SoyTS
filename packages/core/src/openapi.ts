@@ -158,7 +158,7 @@ function operation(
   convert: ConvertSchema,
   components: Record<string, object>,
 ): object {
-  const input = (name: keyof typeof schemas) => {
+  const input = (name: Exclude<keyof typeof schemas, "stream">) => {
     const schema = schemas[name];
     return schema && (convert(schema, "input") as Json);
   };
@@ -187,13 +187,16 @@ function operation(
       schema,
     })),
   ];
-  const body = input("body");
+  // 路由只會宣告其中一個。
+  const body = input("body") ?? input("form");
+  const mediaTypes = schemas.stream ?? [schemas.form ? "multipart/form-data" : "application/json"];
+  const content = body ?? (schemas.stream && { type: "string", format: "binary" });
 
   // 框架自己會回的錯誤。其他的（例如 guard 丟出的 403）由 default 代表。
   const errors: Record<string, Json[]> = {};
   const problemRef = { $ref: "#/components/schemas/Problem" };
   if (security.length > 0) errors[401] = [problemRef];
-  if (body) for (const status of [400, 413, 415]) errors[status] = [problemRef];
+  if (content) for (const status of [400, 413, 415]) errors[status] = [problemRef];
   if (body || schemas.query || schemas.pathParams) {
     components.ValidationProblem = validationProblem;
     errors[422] = [{ $ref: "#/components/schemas/ValidationProblem" }];
@@ -240,8 +243,11 @@ function operation(
   return {
     ...(security.length > 0 && { security: requirements(security) }),
     ...(parameters.length > 0 && { parameters }),
-    ...(body && {
-      requestBody: { required: true, content: { "application/json": { schema: body } } },
+    ...(content && {
+      requestBody: {
+        required: true,
+        content: Object.fromEntries(mediaTypes.map((type) => [type, { schema: content }])),
+      },
     }),
     responses,
   };

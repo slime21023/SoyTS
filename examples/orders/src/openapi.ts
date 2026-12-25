@@ -17,5 +17,18 @@ export default openapi(app, {
   info: { title: "Orders", version: "1.0.0" },
   // Valibot 沒有內建 JSON Schema 轉換。
   convert: (schema, direction) =>
-    toJsonSchema(schema as v.GenericSchema, { typeMode: direction, target: "draft-2020-12" }),
+    toJsonSchema(schema as v.GenericSchema, {
+      typeMode: direction,
+      target: "draft-2020-12",
+      // JSON Schema 沒有檔案型別。這個寫法讓 Swagger UI 顯示選擇檔案的按鈕。
+      overrideSchema: ({ valibotSchema }) =>
+        valibotSchema.type === "file" ? { type: "string", format: "binary" } : undefined,
+      overrideAction: ({ valibotAction, jsonSchema }) =>
+        valibotAction.type === "max_size"
+          ? {
+              ...jsonSchema,
+              maxLength: (valibotAction as v.MaxSizeAction<File, number, undefined>).requirement,
+            }
+          : undefined,
+    }),
 });

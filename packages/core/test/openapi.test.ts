@@ -84,6 +84,30 @@ test("框架的錯誤自動列出，沒有驗證的路由只有 default", () => 
   expect(document.components.schemas.ValidationProblem.required).toContain("errors");
 });
 
+test("form 寫成 multipart/form-data，自動列出的錯誤和 body 相同", () => {
+  const file = object({ file: { type: "string", format: "binary" } });
+  const { requestBody, responses } = generate(post("/").form(schema(file)).handle(handler)).paths[
+    "/"
+  ].post;
+  expect(requestBody).toEqual({
+    required: true,
+    content: { "multipart/form-data": { schema: file } },
+  });
+  expect(Object.keys(responses)).toEqual(["400", "413", "415", "422", "default"]);
+});
+
+test("stream 列出每一種 Content-Type，沒有 schema 就不會有 422", () => {
+  const { requestBody, responses } = generate(
+    post("/").stream("application/pdf", "image/*").handle(handler),
+  ).paths["/"].post;
+  const binary = { schema: { type: "string", format: "binary" } };
+  expect(requestBody).toEqual({
+    required: true,
+    content: { "application/pdf": binary, "image/*": binary },
+  });
+  expect(Object.keys(responses)).toEqual(["400", "413", "415", "default"]);
+});
+
 test("宣告的錯誤：字串是說明，schema 是 problem+json 的額外欄位", () => {
   const conflict = object(
     { left: { type: "integer" } },

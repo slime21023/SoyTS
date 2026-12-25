@@ -35,7 +35,7 @@
 - 要回錯誤時丟出 `HttpError`。回應是 RFC 9457 的 `application/problem+json`。轉址（301、302、303、307、308）也用它，回應沒有 body。
 - 其他錯誤一律回 500，不附細節。5xx 寫進 log，4xx 不寫。用戶端先離線造成的失敗也不寫，`requestLog` 把它記成 499。
 - `wrap` 的 `next()` 遇到錯誤時丟出例外。要轉換領域錯誤用 `try` / `catch`，要拿到狀態碼用 `toProblemResponse(error)`。
-- 驗證接受任何 Standard Schema 工具：路由的 `.body`、`.query`、`.pathParams`，其他地方用 `validate`。
+- 驗證接受任何 Standard Schema 工具：路由的 `.body`、`.form`、`.query`、`.pathParams`，其他地方用 `validate`。
 
 ## 設定與啟動
 
@@ -125,6 +125,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 - **文件反映的是 `openapi.ts` 組裝的 app。** 依設定開關的路由要在這裡決定列不列入。
 - 文件會列出所有沒有 `hidden` 的路由，包含需要權限的。
 - schema 用 [Standard JSON Schema](https://github.com/standard-schema/standard-schema) 轉換，Zod 和 ArkType 已經內建。Valibot 要用 `convert` 接上 `@valibot/to-json-schema`，見 `examples/orders/src/openapi.ts`。
+- JSON Schema 沒有檔案型別。Zod 的 `z.file()` 已經內建，Valibot 的 `v.file()` 要在 `convert` 轉成 `{ type: "string", format: "binary" }`，網頁才會顯示選擇檔案的按鈕。`v.maxSize`、`v.mimeType` 也要用 `overrideAction` 轉換，上限和類型才會出現在文件裡。
 - 版本是 OpenAPI 3.1。結果是一般物件，要加 `servers` 就展開後自己補。登入方式見 [api.md](api.md#登入方式)。
 - 同名但內容不同的 schema 會加上編號，例如 `Order_2`。請求和回應的格式不完全相同時也會發生。
 
@@ -157,6 +158,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 
 - `createServer` 支援 `hostname`、`logger`。
 - 有常駐程序的平台用 `runOn` 提供 `run`。
+- 不自己限制 body 大小，那由 app 的 `maxBodyBytes` 控制。
 - 用 `setClientAddress` 提供直接連線的位址，不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
 - app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。
