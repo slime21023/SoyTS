@@ -188,8 +188,9 @@ function operation(
     })),
   ];
   // 路由只會宣告其中一個。
-  const body = input("body") ?? input("form");
-  const mediaTypes = schemas.stream ?? [schemas.form ? "multipart/form-data" : "application/json"];
+  const form = input("form");
+  const body = input("body") ?? form;
+  const mediaTypes = schemas.stream ?? (form ? formTypes(form, components) : ["application/json"]);
   const content = body ?? (schemas.stream && { type: "string", format: "binary" });
 
   // 框架自己會回的錯誤。其他的（例如 guard 丟出的 403）由 default 代表。
@@ -267,6 +268,20 @@ function operation(
     }),
     responses,
   };
+}
+
+/** 只有 multipart 能傳檔案。有檔案欄位的表單不列出 urlencoded，以免文件網頁讓人選到不能用的格式。 */
+function formTypes(schema: Json, components: Record<string, object>): string[] {
+  const seen = new Set<unknown>();
+  const hasFile = (value: unknown): boolean => {
+    if (typeof value !== "object" || value === null || seen.has(value)) return false;
+    seen.add(value);
+    const target = dereference(value as Json, components);
+    return target.format === "binary" || [target, ...Object.values(value)].some(hasFile);
+  };
+  return hasFile(schema)
+    ? ["multipart/form-data"]
+    : ["multipart/form-data", "application/x-www-form-urlencoded"];
 }
 
 /**

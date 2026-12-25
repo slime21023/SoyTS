@@ -86,7 +86,7 @@ test("框架的錯誤自動列出，沒有驗證的路由只有 default", () => 
   expect(document.components.schemas.ValidationProblem.required).toContain("errors");
 });
 
-test("form 寫成 multipart/form-data，自動列出的錯誤和 body 相同", () => {
+test("form 有檔案時只列 multipart/form-data，自動列出的錯誤和 body 相同", () => {
   const file = object({ file: { type: "string", format: "binary" } });
   const { requestBody, responses } = generate(post("/").form(schema(file)).handle(handler)).paths[
     "/"
@@ -96,6 +96,23 @@ test("form 寫成 multipart/form-data，自動列出的錯誤和 body 相同", (
     content: { "multipart/form-data": { schema: file } },
   });
   expect(Object.keys(responses)).toEqual(["400", "413", "415", "422", "default"]);
+});
+
+test("form 沒有檔案時也列出 urlencoded，用 $ref 引用的檔案也認得出來", () => {
+  const typesOf = (form: object) =>
+    Object.keys(
+      generate(post("/").form(schema(form)).handle(handler)).paths["/"].post.requestBody.content,
+    );
+  const both = ["multipart/form-data", "application/x-www-form-urlencoded"];
+  expect(typesOf(object({ item: string }))).toEqual(both);
+  // 遞迴的定義要能結束。
+  const node = object({ next: { $ref: "#/$defs/Node" } });
+  expect(typesOf({ ...object({ node: { $ref: "#/$defs/Node" } }), $defs: { Node: node } })).toEqual(
+    both,
+  );
+  const files = { type: "array", items: { $ref: "#/$defs/Upload" } };
+  const Upload = { type: "string", format: "binary" };
+  expect(typesOf({ ...object({ files }), $defs: { Upload } })).toEqual(["multipart/form-data"]);
 });
 
 test("stream 列出每一種 Content-Type，沒有 schema 就不會有 422", () => {

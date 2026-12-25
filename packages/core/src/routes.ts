@@ -102,7 +102,8 @@ export interface RouteBuilder<C, Needs, P extends string, R = unknown> {
     schema: S,
   ): RouteBuilder<C & { body: InferOutput<S> }, Needs, P, R>;
   /**
-   * 讀取並驗證 multipart/form-data，加進 c.form。欄位是字串或 File，重複出現的名稱會是陣列。
+   * 讀取並驗證表單，加進 c.form。接受 multipart/form-data 和 application/x-www-form-urlencoded。
+   * 欄位是字串或 File，重複出現的名稱會是陣列。
    * 整個 body 會留在記憶體裡，大小上限由 maxBodyBytes 決定。不能和 body、stream 一起使用。
    */
   form<S extends StandardSchemaV1>(

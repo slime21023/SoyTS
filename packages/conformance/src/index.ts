@@ -254,6 +254,22 @@ export const cases: readonly Case[] = [
     },
   },
   {
+    name: "form 接受 urlencoded，超過上限回 413",
+    run: (createServer) => {
+      const app = createApp([
+        declarePost("/", { maxBodyBytes: 1024 })
+          .form(anything)
+          .handle((c) => Response.json(c.form)),
+      ]);
+      return serving(createServer, app, async (server) => {
+        const post = (body: URLSearchParams) => fetch(server.url, { method: "POST", body });
+        const response = await post(new URLSearchParams("note=備註&many=a+b&many=%26"));
+        assert.deepEqual(await response.json(), { note: "備註", many: ["a b", "&"] });
+        assert.equal((await post(new URLSearchParams({ a: "a".repeat(2048) }))).status, 413);
+      });
+    },
+  },
+  {
     name: "form 分得出超過上限、格式錯誤與用戶端斷線",
     run: async (createServer) => {
       const logged: unknown[] = [];
