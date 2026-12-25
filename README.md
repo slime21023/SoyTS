@@ -105,4 +105,4 @@ The documentation is moving to English one topic at a time. Pages marked (zh) ar
 bun run ci         # format, dependency rules, build, types, and tests
 ```
 
-The `adapter-node` tests need Node.js 24. Before you change documentation or comments, read [Write documentation and comments](docs/contributing/documentation.md).
+The `adapter-node` tests need Node.js 24.
