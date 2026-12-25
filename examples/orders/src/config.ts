@@ -10,6 +10,16 @@ export const ConfigSchema = v.object({
   ),
   /** 範例帶有固定的示範帳號，預設只接受本機連線。 */
   HOST: v.optional(v.string(), "127.0.0.1"),
+  /** 可以從瀏覽器呼叫的網站，用逗號分隔，例如 https://app.example.com。 */
+  CORS_ORIGINS: v.pipe(
+    v.optional(v.string(), ""),
+    v.transform((list) =>
+      list
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ),
+  ),
   /** 簽 token 用。省略時啟動時隨機產生，重啟後舊 token 失效。 */
   TOKEN_SECRET: v.optional(v.pipe(v.string(), v.minLength(32))),
   /** OTLP/HTTP 收集器的位址，例如 http://localhost:4318。省略時不送 trace 和指標。 */

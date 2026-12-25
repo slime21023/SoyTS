@@ -39,7 +39,7 @@ const headerGetter = {
 const clientGone = (signal: AbortSignal) => signal.aborted && !(signal.reason instanceof HttpError);
 
 /**
- * 每個請求產生一個 span 和一筆 `http.server.request.duration`，放在 group("/", …) 的第一個。
+ * 每個請求產生一個 span 和一筆 `http.server.request.duration`，放在 group("/", …) 的第一個，只有 cors 在它前面。
  * 名稱與屬性依照 OpenTelemetry 的 HTTP 規範，後面的步驟用 c.span 取得 span。
  *
  * 不記 query string、header 和 body。耗時算到回應產生為止，不含串流傳送。

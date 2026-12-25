@@ -1,4 +1,4 @@
-import { createApp, type Logger, requestLog, routes } from "@soyts/core";
+import { cors, createApp, type Logger, requestLog, routes } from "@soyts/core";
 import { telemetry } from "@soyts/otel";
 import * as v from "valibot";
 import { Credentials, loginWith, requireAdmin, requireUserWith, Token } from "./auth.ts";
@@ -10,13 +10,15 @@ export interface Deps {
   db: Database;
   tokens: Tokens;
   logger: Logger;
+  /** 可以從瀏覽器呼叫的網站。 */
+  corsOrigins?: readonly string[];
   /** 省略時不提供 OpenAPI 文件。 */
   docs?: { path: string; document: object };
 }
 
 const { get, post, group } = routes();
 
-export function createOrdersApp({ db, tokens, logger, docs }: Deps) {
+export function createOrdersApp({ db, tokens, logger, corsOrigins = [], docs }: Deps) {
   // guard 建立一次再共用：稽核比對的是函式本身。
   const requireUser = requireUserWith(db, tokens);
 
@@ -38,5 +40,7 @@ export function createOrdersApp({ db, tokens, logger, docs }: Deps) {
     // 文件會列出管理區的路由。不想公開時，把這條路由放進有 guard 的 group。
     ...(docs ? [get(docs.path, { hidden: true }).handle(() => Response.json(docs.document))] : []),
   ];
-  return createApp([group("/", [telemetry(), requestLog({ logger })], site)], { logger });
+  // cors 放最前面，逾時的回應才會帶 CORS header。
+  const steps = [cors({ origins: corsOrigins }), telemetry(), requestLog({ logger })] as const;
+  return createApp([group("/", steps, site)], { logger });
 }

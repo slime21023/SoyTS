@@ -107,6 +107,30 @@ const { get } = routes<SignedIn>();
 export const reports = [get("/mine").handle((c) => Response.json(c.user.id))];
 ```
 
+## CORS
+
+前端和 API 不在同一個來源（協定、主機、port 任一不同）時，把 `cors` 放在 `group` 的第一個步驟：
+
+```ts
+group("/", [cors({ origins: ["https://app.example.com"] }), telemetry(), requestLog()], site)
+```
+
+| 選項 | 預設 | 說明 |
+|---|---|---|
+| `origins` | 必填 | 完整的來源，或用 `"*"` 開放給所有網站。寫法不合法時建立就報錯 |
+| `credentials` | `false` | 允許瀏覽器帶 cookie，不可搭配 `"*"`。用 `Authorization` header 時不需要 |
+| `methods`、`headers` | 依預檢的要求 | 限制允許的方法與請求 header |
+| `exposeHeaders` | `["x-request-id"]` | 前端可以讀取的回應 header |
+| `maxAgeSeconds` | 600 | 瀏覽器沿用預檢結果的秒數 |
+
+- 預檢由 `cors` 直接回 204，不經過後面的 guard，因為瀏覽器的預檢不帶憑證。真正的請求照常檢查。
+- 路徑不存在時預檢也回 204，不透露有哪些路徑。
+- 寫在單一路由上、放在 guard 後面，或同一條路徑經過兩個 `cors` 時，`createApp` 會報錯。
+- 放在其他 `wrap` 前面。否則逾時的 503 不會帶 CORS header。放在最前面時，預檢不會出現在 log 和 trace。
+- `cors` 只放在某個前綴時，用 `bypasses` 寫在 `group` 外面的路由不會帶 CORS header。
+- handler 自己設定了 `Access-Control-Allow-Origin` 就保留。
+- **CORS 不能防止 CSRF。** 不在名單的網站只是讀不到回應，請求仍可能執行。用 cookie 登入時要另外防範。
+
 ## OpenAPI 文件
 
 請求格式取自 `.body`、`.query`、`.pathParams`。回應用 `responses` 依狀態碼宣告：

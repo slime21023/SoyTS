@@ -89,7 +89,7 @@ return { app, port, jobs: [observed(cleanup)] };
 | `telemetry()` | `GET /orders/:id` | `http.server.request.duration` |
 | `observed(job)` | `job <名稱>` | `soyts.job.duration` |
 
-- `telemetry()` 放在 `group("/", …)` 的第一個，才量得到其他步驟。名稱與屬性依照 OpenTelemetry 的 HTTP 規範，不記 query string、header 和 body。
+- `telemetry()` 放在 `group("/", …)` 的第一個，才量得到其他步驟。只有 `cors()` 要在它前面。名稱與屬性依照 OpenTelemetry 的 HTTP 規範，不記 query string、header 和 body。
 - 只有 5xx 標成錯誤。用戶端先離線造成的失敗沒有狀態碼，`error.type` 是 `client_disconnected`。
 - 後面的步驟用 `c.span` 加屬性。拆檔的路由用 `Context<Base, [ReturnType<typeof telemetry>]>` 宣告。
 - span 的 `soyts.request_id` 和 log 的 `requestId` 相同，用它互相查找。log 不帶 trace ID。
@@ -132,6 +132,7 @@ get(docs.path, { hidden: true }).handle(() => Response.json(docs.document));
 - 逾時只中止 `request.signal`，沒有使用它的程式仍會跑完。開始回應之後不計時。
 - 回應預設帶 `X-Content-Type-Options: nosniff`。
 - adapter 拒絕不合法的 `Host`。
+- 沒有 `cors()` 時，其他網站的前端讀不到回應。用法見 [api.md](api.md#cors)。
 - Bun 的串流回應超過 10 秒沒有資料會被斷線，長連線要定期送資料。
 - 放在 TLS 代理後面時 `request.url` 是 `http`。`X-Forwarded-*` 目前不處理。
 
