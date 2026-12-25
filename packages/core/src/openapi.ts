@@ -1,5 +1,6 @@
 import type { AssembledApp, RouteInfo } from "./app.ts";
 import { titles } from "./errors.ts";
+import type { SecurityScheme, SecuritySchemes } from "./security.ts";
 import type { StandardSchemaV1 } from "./standard-schema.ts";
 
 type Json = Record<string, unknown>;
@@ -16,12 +17,15 @@ export interface OpenApiOptions {
   convert?: ConvertSchema;
 }
 
-/** 一般物件，要加上 servers 或 security 就展開後自己補。 */
+/** 一般物件，要加上 servers 就展開後自己補。 */
 export interface OpenApiDocument {
   openapi: string;
   info: OpenApiOptions["info"];
   paths: Record<string, Record<string, object>>;
-  components: { schemas: Record<string, object> };
+  components: {
+    schemas: Record<string, object>;
+    securitySchemes?: Record<string, SecurityScheme>;
+  };
 }
 
 /** OpenAPI 3.1 能表達的方法。 */
@@ -79,6 +83,7 @@ export function openapi(
   components.schemas.Problem = problem;
   const paths: OpenApiDocument["paths"] = {};
   const shapes = new Map<string, string>();
+  const securitySchemes: Record<string, SecurityScheme> = {};
 
   for (const route of app.routes) {
     if (route.options.hidden) continue;
@@ -91,6 +96,7 @@ export function openapi(
       if (known !== path) throw new Error(`參數名稱要和 ${known} 相同`);
       shapes.set(shape, path);
 
+      collectSchemes(route.security, securitySchemes);
       const convertHere: ConvertSchema = (schema, direction) =>
         components.embed(convert(schema, direction) as Json);
       paths[path] ??= {};
@@ -100,7 +106,37 @@ export function openapi(
       throw new Error(`${label} 無法寫成 OpenAPI：${reason}`, { cause });
     }
   }
-  return { openapi: "3.1.1", info, paths, components: { schemas: components.schemas } };
+  return {
+    openapi: "3.1.1",
+    info,
+    paths,
+    components: {
+      schemas: components.schemas,
+      ...(Object.keys(securitySchemes).length > 0 && { securitySchemes }),
+    },
+  };
+}
+
+function collectSchemes(
+  security: readonly SecuritySchemes[],
+  collected: Record<string, SecurityScheme>,
+): void {
+  for (const [name, scheme] of security.flatMap((schemes) => Object.entries(schemes))) {
+    const known = collected[name] ?? scheme;
+    if (JSON.stringify(known) !== JSON.stringify(scheme)) {
+      throw new Error(`登入方式 ${name} 有兩種不同的內容`);
+    }
+    collected[name] = scheme;
+  }
+}
+
+/** 每個 guard 選一種登入方式的所有組合。陣列的各項擇一，同一項裡的都要符合。 */
+function requirements(security: readonly SecuritySchemes[]): Record<string, string[]>[] {
+  return security.reduce<Record<string, string[]>[]>(
+    (combined, schemes) =>
+      combined.flatMap((item) => Object.keys(schemes).map((name) => ({ ...item, [name]: [] }))),
+    [{}],
+  );
 }
 
 function standardJsonSchema(schema: StandardSchemaV1, direction: "input" | "output"): object {
@@ -118,7 +154,7 @@ function pathTemplate({ method, path }: RouteInfo): string {
 }
 
 function operation(
-  { path, schemas, options }: RouteInfo,
+  { path, schemas, options, security }: RouteInfo,
   convert: ConvertSchema,
   components: Record<string, object>,
 ): object {
@@ -153,9 +189,10 @@ function operation(
   ];
   const body = input("body");
 
-  // 框架自己會回的錯誤。其他的（例如 guard 丟出的 401）由 default 代表。
+  // 框架自己會回的錯誤。其他的（例如 guard 丟出的 403）由 default 代表。
   const errors: Record<string, Json[]> = {};
   const problemRef = { $ref: "#/components/schemas/Problem" };
+  if (security.length > 0) errors[401] = [problemRef];
   if (body) for (const status of [400, 413, 415]) errors[status] = [problemRef];
   if (body || schemas.query || schemas.pathParams) {
     components.ValidationProblem = validationProblem;
@@ -201,6 +238,7 @@ function operation(
   }
 
   return {
+    ...(security.length > 0 && { security: requirements(security) }),
     ...(parameters.length > 0 && { parameters }),
     ...(body && {
       requestBody: { required: true, content: { "application/json": { schema: body } } },

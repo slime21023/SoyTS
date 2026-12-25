@@ -34,6 +34,7 @@ export {
   routes,
 } from "./routes.ts";
 export type { Job } from "./scheduler.ts";
+export { describeSecurity, type SecurityScheme, type SecuritySchemes } from "./security.ts";
 export type { ServeOptions, Server } from "./server.ts";
 export type {
   InferOutput,

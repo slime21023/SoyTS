@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { type Base, createApp, type Item, routes, type StandardSchemaV1 } from "../src/index.ts";
+import {
+  type Base,
+  createApp,
+  describeSecurity,
+  type Item,
+  routes,
+  type SecuritySchemes,
+  type StandardSchemaV1,
+} from "../src/index.ts";
 import { openapi } from "../src/openapi.ts";
 
 const { get, post, on, group } = routes();
@@ -154,6 +162,53 @@ test("hidden 的路由不列入，也不檢查能不能表達", () => {
   expect(Object.keys(document.paths)).toEqual(["/a"]);
 });
 
+const bearer = { type: "http", scheme: "bearer" } as const;
+const session = { type: "apiKey", in: "cookie", name: "sid" } as const;
+const key = { type: "apiKey", in: "header", name: "x-key" } as const;
+const guarded = (schemes: SecuritySchemes) => describeSecurity(() => {}, schemes);
+
+test("登入方式取自路由經過的 guard，沒有經過的路由是公開的", () => {
+  const user = guarded({ bearer, session });
+  const document = generate(
+    get("/login").handle(handler),
+    group(
+      "/me",
+      [user],
+      [
+        get("/").use(user).handle(handler),
+        get("/keys", { responses: { 401: "請先登入" } })
+          .use(guarded({ key }))
+          .handle(handler),
+      ],
+    ),
+    get("/me/help", { bypasses: ["/me"] }).handle(handler),
+  );
+  expect(document.components.securitySchemes).toEqual({ bearer, session, key });
+  for (const path of ["/login", "/me/help"]) {
+    expect(document.paths[path].get.security).toBeUndefined();
+    expect(document.paths[path].get.responses[401]).toBeUndefined();
+  }
+  // 同一個 guard 的登入方式擇一，不同 guard 的都要符合。
+  const me = document.paths["/me"].get;
+  expect(me.security).toEqual([{ bearer: [] }, { session: [] }]);
+  expect(me.responses[401].description).toBe("Unauthorized");
+  const keys = document.paths["/me/keys"].get;
+  expect(keys.security).toEqual([
+    { bearer: [], key: [] },
+    { session: [], key: [] },
+  ]);
+  expect(keys.responses[401].description).toBe("請先登入");
+});
+
+test("沒有標明登入方式時，文件不含 securitySchemes", () => {
+  expect(generate(get("/").handle(handler)).components).not.toHaveProperty("securitySchemes");
+});
+
+test("登入方式的名稱不合法或沒有內容時，標明當下就報錯", () => {
+  expect(() => guarded({ 登入: bearer })).toThrow("登入");
+  expect(() => guarded({})).toThrow("至少");
+});
+
 const plain: StandardSchemaV1 = {
   "~standard": { version: 1, vendor: "plain", validate: (value) => ({ value }) },
 };
@@ -169,6 +224,18 @@ test.each<[string, Item<Base>[], RegExp]>([
   ["query 不是物件", [get("/").query(schema(string)).handle(handler)], /query/],
   ["錯誤不是物件", [get("/", { responses: { 404: schema(string) } }).handle(handler)], /物件/],
   ["204 有 body", [get("/", { responses: { 204: schema(string) } }).handle(handler)], /204/],
+  [
+    "同名但內容不同的登入方式",
+    [
+      get("/a")
+        .use(guarded({ login: bearer }))
+        .handle(handler),
+      get("/b")
+        .use(guarded({ login: key }))
+        .handle(handler),
+    ],
+    /GET \/b .*login/,
+  ],
   ["狀態碼不合法", [get("/", { responses: { 99: "x" } }).handle(handler)], /99/],
 ])("%s 無法表達就報錯並指出路由", (_name, items, message) => {
   expect(() => generate(...items)).toThrow(message);

@@ -153,10 +153,29 @@ post("/", { responses: { 201: Order, 404: "找不到商品", 409: OutOfStock } }
 
 - schema 自己的 description 會成為回應的說明。同一個狀態碼有多種格式時用 union。3xx 只能寫字串。
 - 有驗證的路由自動列出 422，有 body 的再加上 400、413、415。宣告同一個狀態碼的 schema 時，兩種格式並列。
-- 每條路由都有 `default`，代表其他錯誤，例如 guard 丟出的 401。要單獨列出就寫進 `responses`，共用的部分用物件展開。
+- 每條路由都有 `default`，代表其他錯誤，例如 guard 丟出的 403。要單獨列出就寫進 `responses`，共用的部分用物件展開。
 - **`responses` 只用來產生文件，執行時不檢查 handler 是否照著回傳。**
 - `hidden: true` 的路由不列入文件。
 - `*name` 路由和無法轉換的 schema 會讓產生失敗，不會默默略過。
+
+### 登入方式
+
+在檢查身分的 guard 標明它接受什麼，經過它的路由就會列為需要登入，並自動加上 401：
+
+```ts
+const requireUserWith = (db: Database) => {
+  async function requireUser(c: { request: Request }) {
+    // …
+  }
+  return describeSecurity(requireUser, { bearer: { type: "http", scheme: "bearer" } });
+};
+```
+
+- 內容是 OpenAPI 的 Security Scheme：`http`、`apiKey`（header、cookie、query）、`oauth2`、`openIdConnect`、`mutualTLS`。
+- 一個 guard 寫多種時擇一即可，例如 `{ bearer: …, session: … }`。經過多個有標明的 guard 時，每個都要符合。
+- **只用來產生文件，不檢查請求。** 它回傳原本的 guard，稽核不受影響。
+- 沒登入也放行的 guard 不要標明，否則文件會寫成一定要登入。
+- 文件不列出 OAuth 的 scope 要求，也不列出角色。需要時寫進 `responses` 的 403 說明。
 
 產生與掛載見 [packages.md](packages.md#openapi-文件)。
 

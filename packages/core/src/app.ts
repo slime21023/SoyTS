@@ -22,6 +22,7 @@ import { canonicalPath, pathOf } from "./router/path.ts";
 import { parsePattern } from "./router/pattern.ts";
 import { buildTries } from "./router/trie.ts";
 import type { Group, Item, Items, RequestSchemas, Route, RouteOptions } from "./routes.ts";
+import { type SecuritySchemes, securityOf } from "./security.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
@@ -34,6 +35,8 @@ export interface RouteInfo {
   readonly path: string;
   readonly schemas: RequestSchemas;
   readonly options: RouteOptions;
+  /** 每個標明登入方式的 guard 各一項，全部都要通過。 */
+  readonly security: readonly SecuritySchemes[];
 }
 
 /** createApp 的結果。routes 用來產生文件，處理請求時用不到。 */
@@ -92,7 +95,7 @@ export function createApp(
     assertNoCors(`${method} ${path}`, route.steps);
     assertLimits({ ...defaults, ...limits });
     routes.push({ method, path, endpoint: { steps, handler, route: path, limits } });
-    infos.push({ method, path, schemas, options });
+    infos.push({ method, path, schemas, options, security: securityOf(steps) });
     audited.push({
       label: `${method} ${path}`,
       pattern: parsePattern(path),
