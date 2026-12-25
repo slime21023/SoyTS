@@ -16,10 +16,11 @@ export interface Order {
   status: "open" | "cancelled";
 }
 
+/** commit 或 rollback 之後再使用不可以寫入：逾時後 handler 仍可能繼續執行。 */
 export interface Tx {
-  insert(order: Omit<Order, "id" | "status">): Order;
+  insert(order: Omit<Order, "id" | "status">): Promise<Order>;
   /** commit 時訂單已經不是 open 就失敗。 */
-  cancel(id: string): Order;
+  cancel(id: string): Promise<Order>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
 }
@@ -73,12 +74,12 @@ export function memoryDatabase(users: readonly User[]): Database {
       const inserted: Order[] = [];
       const cancelled: string[] = [];
       return {
-        insert(values) {
+        async insert(values) {
           const order: Order = { ...values, id: String(++serial), status: "open" };
           inserted.push(order);
           return order;
         },
-        cancel(id) {
+        async cancel(id) {
           const order = orders.get(id) as Order;
           cancelled.push(id);
           return { ...order, status: "cancelled" };

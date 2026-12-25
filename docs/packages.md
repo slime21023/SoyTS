@@ -188,7 +188,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 - 開始服務後才排程。收到關閉訊號就不再觸發，包含 `shutdownDelayMs` 期間。
 - 關閉時等執行中的 job。`shutdownTimeoutMs` 用掉四分之三時中止它的 `signal`，剩下的時間用來收尾和關閉 `parts`。不理會 `signal` 的 job 會用完期限，程序以代碼 1 結束。
 - 測試時直接呼叫 `job.run(signal)`，用 `service.jobs` 確認啟用了哪些。要檢查 cron 寫法，用 `@soyts/core/host` 的 `createScheduler(service.jobs)`，寫錯會丟錯誤。
-- **多個程序或機器會各自執行同一個 job。** 要只執行一次，由部署方式控制（只讓一個實例啟用排程器），或由 job 自己取鎖。
+- **多個程序或機器會各自執行同一個 job。** 要只執行一次，由部署方式控制（只讓一個實例啟用排程器），或由 job 自己確認，見 [deployment.md](deployment.md#定時任務)。
 - Workers 沒有常駐程序，在平台的 cron 觸發裡直接呼叫 `job.run`，見 [workers.md](workers.md)。
 
 ## 之後可能新增
