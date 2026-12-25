@@ -6,7 +6,6 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
   type App,
   type DefineService,
@@ -36,9 +35,8 @@ function requestUrl(incoming: IncomingMessage): string | undefined {
 
 function toRequest(incoming: IncomingMessage, url: string, signal: AbortSignal): Request {
   const headers = new Headers();
-  for (const [name, values] of Object.entries(incoming.headersDistinct)) {
-    for (const value of values ?? []) headers.append(name, value);
-  }
+  const raw = incoming.rawHeaders;
+  for (let i = 0; i < raw.length; i += 2) headers.append(raw[i] as string, raw[i + 1] as string);
   const method = incoming.method ?? "GET";
   const init: RequestInit & { duplex?: "half" } = { method, headers, signal };
   if (method !== "GET" && method !== "HEAD") {
@@ -48,6 +46,19 @@ function toRequest(incoming: IncomingMessage, url: string, signal: AbortSignal):
   return new Request(url, init);
 }
 
+/** 緩衝區滿了就等到清空，或連線關閉。 */
+async function write(outgoing: ServerResponse, chunk: Uint8Array): Promise<void> {
+  if (outgoing.write(chunk) || outgoing.destroyed) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      outgoing.off("drain", done).off("close", done);
+      resolve();
+    };
+    outgoing.on("drain", done).on("close", done);
+  });
+}
+
+/** 直接讀取 body，不轉成 Node 的串流，因為轉換的成本比送出小型回應還高。 */
 async function send(response: Response, outgoing: ServerResponse): Promise<void> {
   outgoing.statusCode = response.status;
   outgoing.setHeaders(response.headers);
@@ -55,10 +66,38 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
     outgoing.end();
     return;
   }
-  await pipeline(
-    Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
-    outgoing,
-  );
+  const reader = response.body.getReader();
+  // 用戶端離線就通知來源停止，正在等的 read() 也會結束。
+  const cancel = () => void reader.cancel().catch(() => {});
+  if (outgoing.destroyed) return cancel();
+  outgoing.once("close", cancel);
+  try {
+    const first = await reader.read();
+    if (first.done) {
+      outgoing.end();
+      return;
+    }
+    // 多數回應只有一塊，和 header 一起送出，Node 會附上 Content-Length。
+    // 最多等一輪事件迴圈，串流的第一塊才不會被扣住。
+    const second = reader.read();
+    // 寫入第一塊時還沒有人等它，失敗由後面的 await 處理。
+    second.catch(() => {});
+    const waited = new Promise<undefined>((resolve) => setImmediate(resolve, undefined));
+    if ((await Promise.race([second, waited]))?.done) {
+      outgoing.end(first.value);
+      return;
+    }
+    await write(outgoing, first.value);
+    for (let next = await second; !next.done; next = await reader.read()) {
+      await write(outgoing, next.value);
+    }
+    outgoing.end();
+  } catch (error) {
+    // 內容不完整，斷線讓用戶端知道。
+    outgoing.destroy();
+    cancel();
+    throw error;
+  }
 }
 
 /**
@@ -81,6 +120,9 @@ function serverUrl(hostname: string | undefined, port: number): URL {
 // Request 不接受這些方法。
 const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
 
+// Request 被回收後 signal 就不會再中止，回應還在串流時會收不到斷線，所以留到連線結束。
+const requests = new WeakMap<IncomingMessage, Request>();
+
 export function createServer(app: App, options: ServeOptions): Server {
   const { logger = console } = options;
   let active: { server: HttpServer; url: URL } | undefined;
@@ -91,6 +133,7 @@ export function createServer(app: App, options: ServeOptions): Server {
     const url = requestUrl(incoming);
     if (url === undefined) return toProblemResponse(new HttpError(400));
     const request = toRequest(incoming, url, signal);
+    requests.set(incoming, request);
     const address = incoming.socket.remoteAddress;
     if (address !== undefined) setClientAddress(request, address);
     try {

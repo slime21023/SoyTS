@@ -182,14 +182,15 @@ export function createApp(
       // 比對要在建立 request 之前，才知道套用哪一組限制。
       const { endpoint, params } = resolve(original.method, path);
       const limits = { ...defaults, ...endpoint.limits };
-      const { request, deadline, clear } = limitRequest(original, limits);
+      const { request, signal, deadline, clear } = limitRequest(original, limits);
       const clientAddress = getClientAddress(original);
       if (clientAddress !== undefined) setClientAddress(request, clientAddress);
 
       const c = {
         request,
         params,
-        signal: request.signal,
+        // 不用 request.signal：在 Node 上，Request 被回收後它就不會再中止。
+        signal,
         route: endpoint.route,
         requestId: getRequestId(request),
         clientAddress,
@@ -218,7 +219,7 @@ export function createApp(
         clear();
       }
       // 4xx 是用戶端的問題，不寫 log。用戶端先離線造成的失敗也不是伺服器的錯誤。
-      if (failure && response.status >= 500 && !clientGone(request.signal)) {
+      if (failure && response.status >= 500 && !clientGone(signal)) {
         // 不記完整網址，query string 常帶 token。
         logger.error("請求處理失敗", {
           error: failure.error,

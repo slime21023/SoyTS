@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { connect } from "node:net";
 import { test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { behindProxy, createApp, routes } from "@soyts/core";
 import { createServer } from "../src/index.ts";
 
 // fetch() 不能自訂 Host，也會先整理網址，所以直接送原始的請求。
@@ -25,6 +28,41 @@ test("拒絕不是路徑的請求目標與反斜線", async () => {
     for (const target of ["http://evil/admin", "*", "/public\\..\\admin"]) {
       assert.equal(await send(server.url.port, target, "localhost"), "400", target);
     }
+  } finally {
+    await server.stop(AbortSignal.timeout(2000));
+  }
+});
+
+test("回應串流時就算發生垃圾回收，用戶端中斷仍會中止 c.signal", async () => {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  const { get } = routes();
+  let aborted = 0;
+  const app = createApp([
+    get("/").handle((c) => {
+      c.signal.addEventListener("abort", () => aborted++);
+      return new Response(
+        new ReadableStream({ start: (controller) => controller.enqueue(new Uint8Array(1)) }),
+      );
+    }),
+  ]);
+  const server = createServer(behindProxy(app, { hops: 1 }), { port: 0 });
+  await server.start();
+  try {
+    const client = new AbortController();
+    // 協定不同時，behindProxy 會另外建立 Request。
+    const proxied = { "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
+    const responses = [];
+    for (const headers of [{}, proxied]) {
+      responses.push(await fetch(server.url, { signal: client.signal, headers }));
+    }
+    for (let i = 0; i < 5; i++) {
+      gc();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    client.abort();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(aborted, responses.length);
   } finally {
     await server.stop(AbortSignal.timeout(2000));
   }

@@ -25,6 +25,9 @@ function clientOf(request: Request, hops: number): string | undefined {
   return entry === undefined ? undefined : parseAddress(entry.trim());
 }
 
+// 在 Node 上，Request 被回收後 signal 就不會再中止，所以要和原本的請求活得一樣久。
+const derived = new WeakMap<Request, Request>();
+
 function withUrl(request: Request, url: string): Request {
   const init: RequestInit & { duplex?: "half" } = {
     method: request.method,
@@ -35,7 +38,9 @@ function withUrl(request: Request, url: string): Request {
     init.body = request.body;
     init.duplex = "half";
   }
-  return new Request(url, init);
+  const result = new Request(url, init);
+  derived.set(request, result);
+  return result;
 }
 
 /**
