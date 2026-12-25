@@ -58,43 +58,6 @@ app: behindProxy(createMyApp(deps), { hops: config.PROXY_HOPS }),
 - WebSocket 的代理要轉送 `Upgrade` 和 `Connection` header，並保留 `Host`，否則同一個網站的網頁會被當成其他網站而拒絕。
 - 不讀 `X-Forwarded-Host` 和 `Forwarded`。讓代理保留原本的 `Host`，nginx 要加 `proxy_set_header Host $host;`。
 
-## Cloudflare Workers
-
-`examples/basic` 的 `src/main.workers.ts` 和 `wrangler.jsonc` 可以直接參考。`service.ts` 和 `app.ts` 與其他平台共用，用 `@soyts/adapter-workers` 的 `createFetch(app)` 接上平台，不需要 `nodejs_compat`。
-
-```sh
-cd examples/basic
-bun run dev:workers       # 本機執行
-bunx wrangler deploy      # 部署到自己的帳號
-```
-
-和容器不同的地方：
-
-- **`parts` 的 `start` 和 `stop` 不會執行。** 要連線的元件改用平台的 binding，或在請求裡建立連線。
-- `Service` 的 `port`、`hostname` 和各種啟動、關閉期限都沒有作用。
-- 記憶體內的狀態隨時可能消失，不同請求也不一定看到同一份。範例的計數器只用來示範。
-- 定時任務由 `wrangler.jsonc` 的 `triggers.crons` 觸發，寫法要和 job 的 `cron` 完全相同。不支援 `timezone`，一律是 UTC。
-- **Workers 的星期用 1 代表星期日，`croner` 用 0。** 兩邊都要執行的 job 用 `MON` 這類縮寫，不要用數字。
-- 關閉定時任務要清空 `triggers.crons`。只設 `RUN_JOBS=false` 時，觸發會因為找不到 job 而失敗。
-- 表單裡沒有選檔案的欄位是空字串，其他平台則沒有這個欄位。可以不選的檔案寫成 `v.union([v.file(), v.literal("")])`，再用 `v.optional` 包住。
-- `wrangler dev` 會在 handler 回傳後讀掉剩下的請求 body，所以把 `c.request.body` 直接當成回應串流會斷線。在 `workerd` 直接執行沒有這個問題。
-
-### WebSocket 與 Durable Object
-
-`socket` 路由可以直接使用，但和其他平台有兩點不同：
-
-- **`c.socket.send` 不會等用戶端收下資料。** 平台不提供還有多少資料沒送出，大量傳送時要由用戶端回覆確認。
-- **平台不能暫停接收。** 還沒處理的訊息超過 `maxMessageBytes` 的 4 倍時，以 1008 關閉連線。
-
-**連線之間不能互相傳訊。** 聊天室這類功能要讓同一間的連線進入同一個 Durable Object，寫法見 `examples/chat`：
-
-- Worker 的 `get` 路由檢查身分，再把請求轉給 Durable Object。Durable Object 裡是另一個 app，用 `socket` 完成連線。
-- 身分用 header 傳給 Durable Object，每次都要覆寫，用戶端才不能偽造。
-- 部署新版本時連線會中斷，不會收到 1001，由前端重連。
-- 有連線時 Durable Object 會一直留在記憶體並計費。不使用平台的 WebSocket 休眠功能，因為休眠會清掉執行到一半的 handler。
-
-斷線後 `finally` 裡的收尾可以等待，但平台最多給 30 秒。
-
 ## 健康檢查
 
 用一般的路由即可，範例是 `GET /health`。
@@ -102,3 +65,4 @@ bunx wrangler deploy      # 部署到自己的帳號
 ## 其他
 
 - 記憶體內的狀態各副本不共用。
+- 次要平台 Cloudflare Workers 的說明在 [workers.md](workers.md)。

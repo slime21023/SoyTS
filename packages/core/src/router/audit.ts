@@ -22,7 +22,7 @@ export interface Zone extends Guarded {
 
 type Shape = { segs: readonly Seg[]; wild: boolean };
 
-/** `Overlap` in spec/Pipeline.dfy: can one path match both patterns? */
+/** `Overlap` in spec/Zones.dfy: can one path match both patterns? */
 export function overlap(a: Shape, b: Shape): boolean {
   for (let i = 0; ; i++) {
     const endA = i === a.segs.length;
@@ -56,7 +56,7 @@ const missingFrom = (route: Guarded, zone: Guarded) =>
 const nameAll = (guards: readonly Guard[]) =>
   guards.map((g) => g.name || "an unnamed guard").join(", ");
 
-/** `Audit` in spec/Pipeline.dfy. Throws unless every route has the guards of every zone it reaches. */
+/** `Audit` in spec/Zones.dfy. Throws unless every route has the guards of every zone it reaches. */
 export function audit(routes: readonly AuditedRoute[], zones: readonly Zone[]): void {
   for (const route of routes) {
     const unused = new Set(route.bypasses);
