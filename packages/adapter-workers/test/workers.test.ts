@@ -94,3 +94,9 @@ test("不停傳送的 handler 收得到斷線", async () => {
   client.close();
   await worker.waitFor(/flood stopped true/);
 });
+
+test("SSE 中途的錯誤寫進 app 的 logger", async () => {
+  const response = await fetch(new URL("/broken-events", server.url));
+  await response.text().catch(() => {});
+  await worker.waitFor(/回應傳送失敗 \/broken-events/);
+});

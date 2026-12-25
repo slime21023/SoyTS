@@ -716,6 +716,57 @@ export const cases: readonly Case[] = [
     },
   },
   {
+    name: "SSE 中途的錯誤寫進 app 的 logger 一次，用戶端離線造成的不寫",
+    run: async (createServer) => {
+      const logged: [string, unknown][] = [];
+      const logger: Logger = {
+        ...silent,
+        error: (message, fields) => void logged.push([message, fields]),
+      };
+      const boom = new Error("boom");
+      const stopped = Promise.withResolvers<void>();
+      const app = createApp(
+        [
+          get("/broken").handle((c) =>
+            Notices.respond(c, async function* () {
+              yield { event: "notice", data: "hi" };
+              throw boom;
+            }),
+          ),
+          get("/left").handle((c) =>
+            Notices.respond(c, async function* () {
+              yield { event: "notice", data: "hi" };
+              await aborted(c.signal);
+              stopped.resolve();
+              throw boom;
+            }),
+          ),
+        ],
+        { logger },
+      );
+      // adapter 用同一個 logger，才看得出有沒有重複記錄。
+      await serving(
+        createServer,
+        app,
+        async (server) => {
+          const client = new AbortController();
+          const left = await fetch(new URL("/left", server.url), { signal: client.signal });
+          await (left.body as ReadableStream<Uint8Array>).getReader().read();
+          client.abort();
+          assert.notEqual(await within(1000, stopped.promise), "逾時");
+
+          const headers = { "x-request-id": "sse-1" };
+          const url = new URL("/broken?token=secret", server.url);
+          await assert.rejects(fetch(url, { headers }).then((response) => response.text()));
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const fields = { error: boom, requestId: "sse-1", method: "GET", path: "/broken" };
+          assert.deepEqual(logged, [["回應傳送失敗", fields]]);
+        },
+        { logger },
+      );
+    },
+  },
+  {
     name: "開始關閉時 SSE 立刻正常結束，下載仍會送完",
     run: async (createServer) => {
       const finish = Promise.withResolvers<void>();

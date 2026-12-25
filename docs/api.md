@@ -217,6 +217,8 @@ get("/:id/events", { responses: { 200: OrderEvents } })
 - **正常結束後，瀏覽器的 `EventSource` 仍會重新連線。** 要結束就送一個代表完成的事件，讓前端呼叫 `close()`。
 - 有寫 `id` 時，重新連線的請求會帶 `Last-Event-ID`，用它接續。它由用戶端提供，不可信任。
 - 開始回應後才發生的錯誤不能再改變狀態碼，所以直接斷線。登入、404 這類檢查寫成 guard，在開始之前完成。
+- 這類錯誤由 `createApp` 的 `logger` 記一筆「回應傳送失敗」，帶有請求 ID 和路徑。用戶端離線造成的不記。
+- **自己用 `new Response(stream)` 回傳的串流，在 Bun 上出錯只會印到 stderr，在 Workers 只出現在平台的紀錄。** 需要寫進 `logger` 時，在來源裡用 `try` / `catch` 記錄後再丟出。Node 會寫進 adapter 的 `logger`。
 - 外層的 `wrap` 在開始串流時就結束了，交易不會涵蓋來源裡的程式。
 - 每 15 秒沒有事件就送一行註解，避免代理切斷連線。用 `events(schemas, { heartbeatMs })` 調整。
 - `EventSource` 不能帶 `Authorization`。用 Bearer token 登入的前端改用 `fetch` 讀取串流。

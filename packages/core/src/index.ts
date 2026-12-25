@@ -47,7 +47,7 @@ export {
 export type { Job } from "./scheduler.ts";
 export { describeSecurity, type SecurityScheme, type SecuritySchemes } from "./security.ts";
 export type { ServeOptions, Server } from "./server.ts";
-export { setShutdownSignal } from "./shutdown.ts";
+export { isLogged, setShutdownSignal } from "./shutdown.ts";
 export {
   type Accept,
   isWebSocketRequest,
