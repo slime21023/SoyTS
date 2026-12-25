@@ -29,9 +29,9 @@ const mediaRange = /^(\*\/\*|[\w.+-]+\/(\*|[\w.+-]+))$/;
 
 /** Implements `.stream`. */
 export function stream(types: readonly string[]) {
-  if (types.length === 0) throw new TypeError("stream 至少要寫一種 Content-Type");
+  if (types.length === 0) throw new TypeError("stream needs at least one Content-Type");
   for (const type of types) {
-    if (!mediaRange.test(type)) throw new TypeError(`stream 的 Content-Type 不合法：${type}`);
+    if (!mediaRange.test(type)) throw new TypeError(`Invalid Content-Type for stream: ${type}`);
   }
   const accepted = types.map((type) => type.toLowerCase());
   return function stream(c: { request: Request }): { stream: ReadableStream<Uint8Array> } {
@@ -41,7 +41,7 @@ export function stream(types: readonly string[]) {
       type === given ||
       (type.endsWith("/*") && given.startsWith(type.slice(0, -1)));
     if (!accepted.some(matches)) {
-      throw new HttpError(415, { detail: `Content-Type 必須是 ${types.join("、")}` });
+      throw new HttpError(415, { detail: `Content-Type must be ${types.join(" or ")}` });
     }
     return { stream: c.request.body ?? new Blob([]).stream() };
   };
@@ -138,7 +138,7 @@ async function readForm(request: Request): Promise<[string, string | File][]> {
   // Any text can be parsed, so this can't fail.
   if (mediaType === urlencoded) return [...new URLSearchParams(await request.text())];
   if (mediaType !== multipart) {
-    throw new HttpError(415, { detail: `Content-Type 必須是 ${multipart} 或 ${urlencoded}` });
+    throw new HttpError(415, { detail: `Content-Type must be ${multipart} or ${urlencoded}` });
   }
   let data: FormData;
   try {
@@ -147,7 +147,7 @@ async function readForm(request: Request): Promise<[string, string | File][]> {
     // limitStream throws an HttpError for a body that's too large or incomplete. Anything else is a
     // malformed form.
     if (cause instanceof HttpError) throw cause;
-    throw new HttpError(400, { detail: "multipart/form-data 格式錯誤", cause });
+    throw new HttpError(400, { detail: "Malformed multipart/form-data", cause });
   }
   // For an empty file field, browsers send an empty file without a name. Treat it as missing.
   return [...data].filter(([, value]) => typeof value === "string" || value.name || value.size > 0);
@@ -155,12 +155,12 @@ async function readForm(request: Request): Promise<[string, string | File][]> {
 
 async function readJson(request: Request): Promise<unknown> {
   if (!/^application\/([\w.-]+\+)?json$/.test(mediaTypeOf(request))) {
-    throw new HttpError(415, { detail: "Content-Type 必須是 JSON" });
+    throw new HttpError(415, { detail: "Content-Type must be JSON" });
   }
   const text = await request.text();
   try {
     return JSON.parse(text);
   } catch (cause) {
-    throw new HttpError(400, { detail: "JSON 格式錯誤", cause });
+    throw new HttpError(400, { detail: "Malformed JSON", cause });
   }
 }

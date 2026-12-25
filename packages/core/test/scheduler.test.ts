@@ -34,7 +34,7 @@ function recorder(cron: string, timezone?: string) {
   return { job, runs };
 }
 
-test("預設用 UTC，依時間重複執行", async () => {
+test("runs repeatedly on schedule, in UTC by default", async () => {
   const { job, runs } = recorder("0 3 * * *");
   const scheduler = createScheduler([job]);
   await scheduler.start?.(never);
@@ -44,7 +44,7 @@ test("預設用 UTC，依時間重複執行", async () => {
   await scheduler.stop?.(never);
 });
 
-test("依指定的時區執行", async () => {
+test("runs in the given time zone", async () => {
   const { job, runs } = recorder("0 9 * * *", "Asia/Taipei");
   const scheduler = createScheduler([job]);
   await scheduler.start?.(never);
@@ -53,7 +53,7 @@ test("依指定的時區執行", async () => {
   await scheduler.stop?.(never);
 });
 
-test("超過 setTimeout 上限的等待不會提早執行", async () => {
+test("a wait beyond the setTimeout maximum doesn't run early", async () => {
   const { job, runs } = recorder("0 0 1 3 *");
   const scheduler = createScheduler([job]);
   await scheduler.start?.(never);
@@ -64,7 +64,7 @@ test("超過 setTimeout 上限的等待不會提早執行", async () => {
   await scheduler.stop?.(never);
 });
 
-test("上一次還沒跑完就不重疊執行", async () => {
+test("doesn't overlap a run that hasn't finished", async () => {
   let started = 0;
   const finish: Array<() => void> = [];
   const scheduler = createScheduler([
@@ -90,7 +90,7 @@ test("上一次還沒跑完就不重疊執行", async () => {
   await scheduler.stop?.(never);
 });
 
-test("job 失敗寫 log，下次照常執行", async () => {
+test("a failed job is logged and runs again next time", async () => {
   const logged: unknown[] = [];
   const logger: Logger = { info() {}, warn() {}, error: (_m, fields) => logged.push(fields) };
   const scheduler = createScheduler(
@@ -113,7 +113,7 @@ test("job 失敗寫 log，下次照常執行", async () => {
   await scheduler.stop?.(never);
 });
 
-test("關閉時等執行中的 job 跑完，之後不再觸發", async () => {
+test("stopping waits for the running job and triggers no more", async () => {
   const signals: AbortSignal[] = [];
   let finish = () => {};
   const scheduler = createScheduler([
@@ -145,7 +145,7 @@ test("關閉時等執行中的 job 跑完，之後不再觸發", async () => {
   expect(signals).toHaveLength(1);
 });
 
-test("關閉逾時會中止 job 的 signal", async () => {
+test("a stop timeout aborts the job's signal", async () => {
   let received: AbortSignal | undefined;
   const scheduler = createScheduler([
     {
@@ -162,23 +162,23 @@ test("關閉逾時會中止 job 的 signal", async () => {
 
   const deadline = new AbortController();
   const stopping = scheduler.stop?.(deadline.signal);
-  deadline.abort(new Error("逾時"));
-  await expect(stopping).rejects.toThrow("逾時");
+  deadline.abort(new Error("timed out"));
+  await expect(stopping).rejects.toThrow("timed out");
   expect(received?.aborted).toBe(true);
 });
 
 test.each([
-  ["欄位太少", "* * *", undefined],
-  ["秒級寫法", "* * * * * *", undefined],
-  ["單次日期", "2027-01-01T00:00:00", undefined],
-  ["超出範圍", "99 * * * *", undefined],
-  ["永遠不會觸發", "0 0 30 2 *", undefined],
-  ["時區寫錯", "@daily", "Mars/Base"],
-])("%s在建立時丟出錯誤", (_name, cron, timezone) => {
-  expect(() => createScheduler([recorder(cron, timezone).job])).toThrow("排程無效");
+  ["too few fields", "* * *", undefined],
+  ["a field for seconds", "* * * * * *", undefined],
+  ["a single date", "2027-01-01T00:00:00", undefined],
+  ["a value out of range", "99 * * * *", undefined],
+  ["a schedule that never runs", "0 0 30 2 *", undefined],
+  ["an unknown time zone", "@daily", "Mars/Base"],
+])("throws at creation: %s", (_name, cron, timezone) => {
+  expect(() => createScheduler([recorder(cron, timezone).job])).toThrow("Invalid schedule");
 });
 
-test("名稱重複在建立時丟出錯誤", () => {
+test("a duplicate name throws at creation", () => {
   const { job } = recorder("@daily");
-  expect(() => createScheduler([job, job])).toThrow("名稱重複");
+  expect(() => createScheduler([job, job])).toThrow("Duplicate job name");
 });

@@ -84,18 +84,18 @@ type Valid<A> = [Extract<Awaited<A>, Response | Error>] extends [never]
   ? [Learned<A>] extends [object]
     ? [Extract<keyof Learned<A>, Reserved>] extends [never]
       ? unknown
-      : "步驟不可覆蓋框架提供的欄位"
+      : "A step can't replace fields that the framework provides"
     : unknown extends Learned<A>
       ? unknown
-      : "guard 只能回傳物件，或不回傳"
-  : "要拒絕請求請丟出 HttpError，不要回傳 Response";
+      : "A guard must return an object or nothing"
+  : "To reject a request, throw an HttpError instead of returning a Response";
 
 /** Header names always arrive in lowercase, so an uppercase name in a schema would never match. */
 type LowercaseNames<S extends StandardSchemaV1> = string extends keyof InferInput<S>
   ? unknown
   : [Exclude<keyof InferInput<S>, Lowercase<string>>] extends [never]
     ? unknown
-    : "header 的名稱要用小寫";
+    : "Header names must be lowercase";
 
 /**
  * An unfinished route. Steps run from left to right, and each one can read only what earlier ones
@@ -241,7 +241,7 @@ function builder(draft: Draft): RouteBuilder<object, never, string> {
   const addBody = (step: AnyStep, schemas: RequestSchemas) => {
     if (draft.schemas.body || draft.schemas.form || draft.schemas.stream) {
       throw new TypeError(
-        `${draft.method} ${draft.path} 的 body 只能讀一次，只能宣告一個 body、form 或 stream`,
+        `${draft.method} ${draft.path} can read the body only once. Declare only one of body, form, and stream`,
       );
     }
     return add(step, schemas);
@@ -270,7 +270,8 @@ function socket(
   { origins = [], maxMessageBytes = 1024 * 1024, ...options }: SocketOptions = {},
 ): SocketBuilder<object, never, string> {
   if (origins !== "*") {
-    if (!Array.isArray(origins)) throw new TypeError('socket 的 origins 要是陣列或 "*"');
+    if (!Array.isArray(origins))
+      throw new TypeError('The origins of socket must be an array or "*"');
     for (const origin of origins) assertOrigin(origin, "socket");
   }
   assertSocketLimits({ maxMessageBytes });

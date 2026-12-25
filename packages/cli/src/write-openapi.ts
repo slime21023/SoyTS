@@ -8,7 +8,7 @@ async function write(): Promise<number> {
   const module = (await import(pathToFileURL(resolve(entry)).href)) as { default?: unknown };
   const document = module.default;
   if (typeof document !== "object" || document === null) {
-    console.error(`${entry} 要用 export default 匯出文件`);
+    console.error(`${entry} must export the document with export default`);
     return 1;
   }
   const output = `${entry.replace(/\.[^./\\]+$/, "")}.json`;
@@ -17,16 +17,16 @@ async function write(): Promise<number> {
   // Don't write the same content again, or dev would restart once more.
   if ((await file.exists()) && (await file.text()) === text) return 0;
   if (mode === "check") {
-    console.error(`${output} 不是最新的，執行 soyts openapi ${entry} 更新`);
+    console.error(`${output} is out of date. Run soyts openapi ${entry} to update it`);
     return 1;
   }
   await Bun.write(output, text);
-  console.log(`已更新 ${output}`);
+  console.log(`Updated ${output}`);
   return 0;
 }
 
 const code = await write().catch((error) => {
-  console.error("產生 OpenAPI 文件失敗", error);
+  console.error("Failed to generate the OpenAPI document", error);
   return 1;
 });
 // The app might leave timers behind, so exit explicitly. When watching, stay alive for changes.

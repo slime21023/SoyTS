@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: 安裝 Dafny
+      - name: Install Dafny
         run: |
           gh release download v4.11.0 --repo dafny-lang/dafny --pattern 'dafny-4.11.0-x64-ubuntu-*.zip' --output "$RUNNER_TEMP/dafny.zip"
           unzip -q "$RUNNER_TEMP/dafny.zip" -d "$RUNNER_TEMP"

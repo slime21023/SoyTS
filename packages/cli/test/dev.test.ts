@@ -81,13 +81,13 @@ process.exit(await main(${JSON.stringify(["dev", ...args])}));`;
       if (found) return found;
       await Bun.sleep(50);
     }
-    throw new Error(`等不到 ${pattern}，輸出：\n${log.text}`);
+    throw new Error(`Timed out waiting for ${pattern}. Output:\n${log.text}`);
   };
   const started = async (from: number) => (await waitFor(/up (\S+)/, from))[1] as string;
   return { child, log, waitFor, started };
 }
 
-test("存檔就重啟，型別錯誤時不執行，修好後恢復", async () => {
+test("restarts on save, doesn't run with a type error, and recovers after a fix", async () => {
   const { child, log, waitFor, started } = start(["main.ts"]);
   try {
     let url = await started(0);
@@ -114,12 +114,12 @@ test("存檔就重啟，型別錯誤時不執行，修好後恢復", async () =>
   }
 }, 90_000);
 
-test("--openapi 先產生文件，之後隨原始碼更新，出錯後修好會恢復", async () => {
+test("--openapi generates the document first, updates it with the source, and recovers after a fix", async () => {
   await setMessage('"v1"');
   await Bun.write(
     join(directory, "api.ts"),
     `import { message } from "./message.ts";
-if (message === "bad") throw new Error("無法表達");
+if (message === "bad") throw new Error("can't express");
 export default { title: message };
 `,
   );
@@ -144,13 +144,13 @@ console.log("up", server.url.href);
 
     let mark = log.text.length;
     await setMessage('"bad"');
-    await waitFor(/無法表達/, mark);
+    await waitFor(/can't express/, mark);
 
     // --check also watches the files in tsconfig, so the service might restart once with the old
     // document. Wait for the restart after the update.
     mark = log.text.length;
     await setMessage('"v2"');
-    const updated = await waitFor(/已更新 api\.json[\s\S]*?up (\S+)/, mark);
+    const updated = await waitFor(/Updated api\.json[\s\S]*?up (\S+)/, mark);
     url = updated[1] as string;
     expect(await (await fetch(url)).json()).toEqual({ title: "v2" });
 
@@ -161,7 +161,7 @@ console.log("up", server.url.href);
   }
 }, 90_000);
 
-test("entry 不存在時直接結束", async () => {
+test("exits at once if the entry doesn't exist", async () => {
   const missing = join(directory, "missing.ts");
   expect(await main(["dev", missing])).toBe(1);
   expect(await main(["dev", join(directory, "main.ts"), "--openapi", missing])).toBe(1);

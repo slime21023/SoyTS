@@ -37,10 +37,10 @@ const methods = ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TR
 
 /** Headers that are described in another way. OpenAPI ignores the first three as parameters. */
 const describedElsewhere: Record<string, string> = {
-  accept: "回應的格式寫在 responses",
-  authorization: "登入方式在 guard 用 describeSecurity 標明",
-  "content-type": "請求的格式用 .body、.form 或 .stream 宣告",
-  cookie: "cookie 用 .cookies 宣告",
+  accept: "Declare response formats in responses",
+  authorization: "Describe sign-in on the guard with describeSecurity",
+  "content-type": "Declare the request format with .body, .form, or .stream",
+  cookie: "Declare cookies with .cookies",
 };
 
 const successes: Record<number, string> = {
@@ -107,7 +107,7 @@ export function openapi(
       // OpenAPI treats paths that differ only in parameter names as the same.
       const shape = path.replace(/\{[^}]+\}/g, "{}");
       const known = shapes.get(shape) ?? path;
-      if (known !== path) throw new Error(`參數名稱要和 ${known} 相同`);
+      if (known !== path) throw new Error(`the parameter names must match ${known}`);
       shapes.set(shape, path);
 
       collectSchemes(route.security, securitySchemes);
@@ -117,7 +117,7 @@ export function openapi(
       paths[path][route.method.toLowerCase()] = operation(route, convertHere, components.schemas);
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause);
-      throw new Error(`${label} 無法寫成 OpenAPI：${reason}`, { cause });
+      throw new Error(`${label} can't be expressed in OpenAPI: ${reason}`, { cause });
     }
   }
   return {
@@ -138,7 +138,7 @@ function collectSchemes(
   for (const [name, scheme] of security.flatMap((schemes) => Object.entries(schemes))) {
     const known = collected[name] ?? scheme;
     if (JSON.stringify(known) !== JSON.stringify(scheme)) {
-      throw new Error(`登入方式 ${name} 有兩種不同的內容`);
+      throw new Error(`the security scheme ${name} has two different definitions`);
     }
     collected[name] = scheme;
   }
@@ -160,13 +160,15 @@ function standardJsonSchema(schema: StandardSchemaV1, direction: "input" | "outp
   const { vendor, jsonSchema } = schema["~standard"] as StandardSchemaV1["~standard"] & {
     jsonSchema?: Record<typeof direction, (options: { target: string }) => object>;
   };
-  if (!jsonSchema) throw new Error(`${vendor} 沒有內建 JSON Schema 轉換，要提供 convert`);
+  if (!jsonSchema)
+    throw new Error(`${vendor} can't convert to JSON Schema by itself. Provide convert`);
   return jsonSchema[direction]({ target: "draft-2020-12" });
 }
 
 function pathTemplate({ method, path }: RouteInfo): string {
-  if (!methods.includes(method)) throw new Error("OpenAPI 3.1 不支援這個方法");
-  if (path.includes("/*")) throw new Error("OpenAPI 不支援 * 參數。不列入文件就加上 hidden");
+  if (!methods.includes(method)) throw new Error("OpenAPI 3.1 doesn't support this method");
+  if (path.includes("/*"))
+    throw new Error("OpenAPI doesn't support * parameters. To leave the route out, set hidden");
   return path.replace(/\/:([^/]+)/g, "/{$1}");
 }
 
@@ -184,16 +186,16 @@ function operation(
     const schema = input(name);
     if (schema === undefined) return { properties: {}, required: [] };
     const { properties, required = [] } = dereference(schema, components);
-    if (!properties) throw new Error(`${name} 要是欄位固定的物件`);
+    if (!properties) throw new Error(`${name} must be an object with fixed fields`);
     return { properties: properties as Record<string, Json>, required: required as string[] };
   };
 
   const pathFields = fields("pathParams").properties;
   const headers = fields("headers");
   for (const name of Object.keys(headers.properties)) {
-    if (name !== name.toLowerCase()) throw new Error(`header 的名稱要用小寫：${name}`);
+    if (name !== name.toLowerCase()) throw new Error(`header names must be lowercase: ${name}`);
     const reason = describedElsewhere[name];
-    if (reason) throw new Error(`headers 不能包含 ${name}，${reason}`);
+    if (reason) throw new Error(`headers can't contain ${name}. ${reason}`);
   }
   const listed = (location: string, { properties, required }: ReturnType<typeof fields>) =>
     Object.entries(properties).map(([name, schema]) => ({
@@ -235,12 +237,12 @@ function operation(
   for (const [key, declared] of Object.entries(options.responses ?? {})) {
     const status = Number(key);
     if (!Number.isInteger(status) || status < 200 || status > 599) {
-      throw new Error(`回應的狀態碼要在 200 到 599 之間：${key}`);
+      throw new Error(`response status codes must be from 200 to 599: ${key}`);
     }
     if (typeof declared !== "string" && !("~standard" in declared)) {
       const entries = Object.entries(declared.schemas);
       responses[key] = {
-        description: `事件串流：${entries.map(([name]) => name).join("、")}`,
+        description: `Event stream: ${entries.map(([name]) => name).join(", ")}`,
         content: {
           "text/event-stream": {
             // OpenAPI 3.1 can only describe the whole content, so the format of each event goes in
@@ -268,7 +270,7 @@ function operation(
       continue;
     }
     if (schema && (status === 204 || status === 205 || status >= 300)) {
-      throw new Error(`${status} 沒有 body，只能寫說明`);
+      throw new Error(`${status} has no body, so it can have only a description`);
     }
     responses[key] = {
       description: descriptions[key] ?? successes[status] ?? "Success",
@@ -327,7 +329,8 @@ function extend(given: Json, components: Record<string, object>): Json {
     if (Array.isArray(variants))
       return { ...schema, [keyword]: variants.map((item) => extend(item, components)) };
   }
-  if (schema.type !== "object") throw new Error("4xx 與 5xx 的 schema 要是物件，或物件的 union");
+  if (schema.type !== "object")
+    throw new Error("the schema of a 4xx or 5xx must be an object or a union of objects");
   return {
     ...schema,
     properties: { ...problem.properties, ...(schema.properties as Json | undefined) },
@@ -384,7 +387,7 @@ function createComponents() {
       const name = ref.match(/^#\/\$defs\/([^/]+)$/)?.[1];
       const key = name && decodeURIComponent(name).replaceAll("~1", "/").replaceAll("~0", "~");
       const definition = key === undefined ? undefined : definitions[key];
-      if (key === undefined || !definition) throw new Error(`不支援的 $ref：${ref}`);
+      if (key === undefined || !definition) throw new Error(`unsupported $ref: ${ref}`);
       const content = JSON.stringify(reachable(definition));
       return `#/components/schemas/${place(key, content, () => rewrite(definition) as Json)}`;
     };

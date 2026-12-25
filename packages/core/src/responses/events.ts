@@ -77,18 +77,20 @@ export function events<const S extends Schemas>(
   { heartbeatMs = 15_000 }: EventsOptions = {},
 ): Events<S> {
   for (const name of Object.keys(schemas)) {
-    if (name === "" || unsafe.test(name)) throw new TypeError(`事件名稱不合法：${name}`);
+    if (name === "" || unsafe.test(name)) throw new TypeError(`Invalid event name: ${name}`);
   }
   if (!(heartbeatMs > 0 && heartbeatMs < 2 ** 31)) {
-    throw new RangeError(`heartbeatMs 不能是 ${heartbeatMs}`);
+    throw new RangeError(`Invalid heartbeatMs: ${heartbeatMs}`);
   }
 
   async function encode({ event, data, id }: EventFrom<S>): Promise<Uint8Array> {
     const schema = Object.hasOwn(schemas, event) ? schemas[event] : undefined;
-    if (!schema) throw new TypeError(`沒有宣告事件 ${event}`);
-    if (id !== undefined && unsafe.test(id)) throw new TypeError("事件的 id 不可包含換行");
+    if (!schema) throw new TypeError(`The event ${event} isn't declared`);
+    if (id !== undefined && unsafe.test(id))
+      throw new TypeError("An event id can't contain line breaks or NUL");
     const json = JSON.stringify(await validate(schema, data));
-    if (json === undefined) throw new TypeError(`事件 ${event} 的資料不能轉成 JSON`);
+    if (json === undefined)
+      throw new TypeError(`The data of the event ${event} can't be converted to JSON`);
     const idLine = id === undefined ? "" : `id: ${id}\n`;
     return encoder.encode(`event: ${event}\n${idLine}data: ${json}\n\n`);
   }

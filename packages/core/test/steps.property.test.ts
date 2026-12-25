@@ -48,7 +48,7 @@ const layers = fc.tuple(
   fc.array(step, { maxLength: 3 }),
 );
 
-test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () => {
+test("any mix of guards and wraps keeps the order and rejections", async () => {
   const seen = { handled: 0, blocked: 0 };
   await fc.assert(
     fc.asyncProperty(layers, async ([outer, inner, own]) => {
@@ -108,7 +108,7 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
       const response = await app.fetch(new Request("http://localhost/x"));
 
       const handled = log.filter((entry) => entry === "handler").length;
-      assert.ok(handled <= 1, "handler 執行超過一次");
+      assert.ok(handled <= 1, "The handler ran more than once");
       seen[handled ? "handled" : "blocked"]++;
 
       // Each step starts at most once, in the order of declaration.
@@ -118,7 +118,7 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
       assert.deepEqual(
         started,
         started.map((_, i) => i),
-        "步驟沒有依序執行",
+        "The steps didn't run in order",
       );
 
       // Every wrap that was entered is left again, from the inside out.
@@ -126,7 +126,8 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
       for (const entry of log) {
         const [what, id] = entry.split(" ");
         if (what === "enter") open.push(id as string);
-        if (what === "exit") assert.equal(open.pop(), id, "wrap 的進出順序錯亂");
+        if (what === "exit")
+          assert.equal(open.pop(), id, "Wraps were entered and left in the wrong order");
       }
       assert.equal(open.length, 0);
 
@@ -136,16 +137,17 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
           (s.type === "wrap" && (s.kind === "answer" || s.kind === "refuseBefore")),
       );
       if (stopper === -1) {
-        assert.equal(handled, 1, "沒有步驟擋下，handler 卻沒執行");
+        assert.equal(handled, 1, "No step rejected the request, but the handler didn't run");
       } else {
-        assert.equal(handled, 0, "被擋下的請求執行了 handler");
-        assert.equal(started.length, stopper + 1, "擋下之後還執行了後面的步驟");
+        assert.equal(handled, 0, "A rejected request ran the handler");
+        assert.equal(started.length, stopper + 1, "Later steps ran after a rejection");
         // Only a wrap that responds on purpose or catches the error can make a rejected request
         // succeed.
         const converts = all
           .slice(0, stopper + 1)
           .some((s) => s.type === "wrap" && (s.kind === "answer" || s.kind === "recover"));
-        if (!converts) assert.ok(response.status >= 400, `擋下的請求回了 ${response.status}`);
+        if (!converts)
+          assert.ok(response.status >= 400, `A rejected request returned ${response.status}`);
       }
     }),
     { numRuns: RUNS },
@@ -153,7 +155,7 @@ test("guard 與 wrap 的任意組合都守住執行順序和拒絕", async () =>
   assert.ok(Math.min(seen.handled, seen.blocked) > RUNS / 10);
 }, 60_000);
 
-test("步驟交出的純物件只會加入自己的欄位，保留的欄位一律拒絕", async () => {
+test("a plain object from a step adds only its own fields, and reserved fields are always rejected", async () => {
   const seen = { merged: 0, refused: 0 };
   const names = fc.constantFrom("user", "toString", "constructor", "__proto__", ...reserved);
   const data = fc.uniqueArray(fc.tuple(names, fc.jsonValue()), {

@@ -59,7 +59,7 @@
             }
           },
           "401": {
-            "description": "帳號或密碼錯誤",
+            "description": "Wrong username or password",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -515,7 +515,7 @@
             }
           },
           "404": {
-            "description": "找不到訂單，或訂單不屬於你",
+            "description": "The order doesn't exist or isn't yours",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -556,7 +556,7 @@
         ],
         "responses": {
           "200": {
-            "description": "事件串流：order",
+            "description": "Event stream: order",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -609,7 +609,7 @@
             }
           },
           "404": {
-            "description": "找不到訂單，或訂單不屬於你",
+            "description": "The order doesn't exist or isn't yours",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -698,7 +698,7 @@
             }
           },
           "404": {
-            "description": "找不到訂單，或訂單不屬於你",
+            "description": "The order doesn't exist or isn't yours",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -708,7 +708,7 @@
             }
           },
           "409": {
-            "description": "訂單狀態不允許這個操作",
+            "description": "The status of the order doesn't allow this",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -740,7 +740,7 @@
                     "status",
                     "currentStatus"
                   ],
-                  "description": "訂單狀態不允許這個操作"
+                  "description": "The status of the order doesn't allow this"
                 }
               }
             }
@@ -907,7 +907,7 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "POST /login 回傳的 token"
+        "description": "The token returned by POST /login"
       }
     }
   }

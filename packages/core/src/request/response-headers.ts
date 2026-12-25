@@ -5,12 +5,14 @@ import { getRequestId, requestIdHeader } from "./request-id.ts";
  * again. A body can be sent only once, so reusing a Response that has one throws an error.
  */
 export function editHeaders(response: Response, edit: (headers: Headers) => void): Response {
-  if (!(response instanceof Response)) throw new TypeError("handler 必須回傳 Response");
-  if (response.status === 0) throw new TypeError("handler 不可回傳 Response.error()");
+  if (!(response instanceof Response)) throw new TypeError("A handler must return a Response");
+  if (response.status === 0) throw new TypeError("A handler can't return Response.error()");
   // The constructor can't copy a 1xx, such as a WebSocket upgrade on Workers.
   if (response.status < 200) return response;
   if (response.bodyUsed || response.body?.locked) {
-    throw new TypeError("這個 Response 的 body 已經讀取或送出過，每次請求要建立新的 Response");
+    throw new TypeError(
+      "The body of this Response was already read or sent. Create a new Response for each request",
+    );
   }
   const headers = new Headers(response.headers);
   edit(headers);

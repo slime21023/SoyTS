@@ -12,7 +12,7 @@ export function requireUserWith(db: Database, tokens: Tokens) {
     return { user };
   }
   return describeSecurity(requireUser, {
-    bearer: { type: "http", scheme: "bearer", description: "POST /login 回傳的 token" },
+    bearer: { type: "http", scheme: "bearer", description: "The token returned by POST /login" },
   });
 }
 
@@ -55,7 +55,7 @@ export function loginWith(db: Database, tokens: Tokens) {
   return async (c: { body: v.InferOutput<typeof Credentials> }) => {
     const user = await db.userByName(c.body.name);
     if (!user || user.passwordHash !== (await hashPassword(c.body.password))) {
-      throw new HttpError(401, { detail: "帳號或密碼錯誤" });
+      throw new HttpError(401, { detail: "Wrong username or password" });
     }
     return reply(200, { token: await tokens.issue(user.id) });
   };

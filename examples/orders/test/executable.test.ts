@@ -5,11 +5,11 @@ const root = join(import.meta.dir, "..");
 const executable = join(root, "dist", process.platform === "win32" ? "orders.exe" : "orders");
 
 const commands: [string, string[]][] = [
-  ["AOT 執行檔", [executable]],
+  ["AOT executable", [executable]],
   ["Node.js", ["node", join(root, "src", "main.node.ts")]],
 ];
 
-test.each(commands)("%s：登入、下單、查詢", async (_name, command) => {
+test.each(commands)("%s: sign in, place an order, and read it", async (_name, command) => {
   const child = Bun.spawn(command, {
     env: { ...process.env, PORT: "0", DEMO_PASSWORD: "pw" },
     stdout: "pipe",
@@ -44,7 +44,7 @@ test.each(commands)("%s：登入、下單、查詢", async (_name, command) => {
 
 // Windows has no SIGTERM, so there's no clean shutdown to test.
 test.skipIf(process.platform === "win32").each(commands)(
-  "%s：關閉前送完 trace 和指標",
+  "%s: sends all traces and metrics before it exits",
   async (_name, command) => {
     const received = new Map<string, string>();
     const collector = Bun.serve({

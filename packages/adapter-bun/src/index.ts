@@ -146,18 +146,19 @@ export function createServer(app: App, options: ServeOptions): Server {
       return await serve(app, request, connection);
     } catch (error) {
       // Errors from a client that disconnected aren't the server's fault.
-      if (!request.signal.aborted) logger.error("請求處理失敗", { error, method: request.method });
+      if (!request.signal.aborted)
+        logger.error("Request failed", { error, method: request.method });
       return toProblemResponse(error);
     }
   }
 
   return {
     get url() {
-      if (!server) throw new Error("服務尚未啟動");
+      if (!server) throw new Error("The server hasn't started");
       return serverUrl(options.hostname, server.port as number);
     },
     async start() {
-      if (server) throw new Error("服務已經啟動");
+      if (server) throw new Error("The server has already started");
       closing = new AbortController();
       server = Bun.serve<SocketData>({
         websocket,
@@ -174,7 +175,7 @@ export function createServer(app: App, options: ServeOptions): Server {
           let upgraded = false;
           const upgrade = ({ headers, open }: Accept) => {
             upgraded = self.upgrade(request, { headers, data: { open, waiting: [] } });
-            if (!upgraded) throw new HttpError(400, { detail: "WebSocket 握手失敗" });
+            if (!upgraded) throw new HttpError(400, { detail: "WebSocket handshake failed" });
             return new Response(null);
           };
           try {

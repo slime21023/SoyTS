@@ -12,7 +12,7 @@ const anything: StandardSchemaV1 = {
 };
 const text = fc.string({ unit: "grapheme", maxLength: 6 });
 
-test("query 的每個名稱與值都原樣送到，重複的依順序成為陣列", async () => {
+test("every name and value of a query arrives unchanged, and repeated ones become an array in order", async () => {
   const name = fc.oneof(text, fc.constantFrom("a", "a", "b", "__proto__", "constructor"));
   await fc.assert(
     fc.asyncProperty(fc.array(fc.tuple(name, text), { maxLength: 8 }), async (pairs) => {
@@ -39,7 +39,7 @@ test("query 的每個名稱與值都原樣送到，重複的依順序成為陣�
   );
 }, 60_000);
 
-test("JSON body 的內容不變", async () => {
+test("a JSON body arrives unchanged", async () => {
   await fc.assert(
     fc.asyncProperty(fc.json(), async (body) => {
       let received: unknown;
@@ -62,7 +62,7 @@ test("JSON body 的內容不變", async () => {
   );
 }, 60_000);
 
-test("body 上限只看實際大小與宣告的長度，不受分塊方式影響", async () => {
+test("the body limit depends only on the actual size and declared length, not on the chunks", async () => {
   const seen = { 200: 0, 400: 0, 413: 0 };
   await fc.assert(
     fc.asyncProperty(
@@ -79,7 +79,7 @@ test("body 上限只看實際大小與宣告的長度，不受分塊方式影響
           pull(controller) {
             const chunk = chunks[next++];
             if (chunk) controller.enqueue(chunk);
-            else if (broken) controller.error(new Error("斷線"));
+            else if (broken) controller.error(new Error("disconnected"));
             else controller.close();
           },
         });
@@ -114,7 +114,7 @@ test("body 上限只看實際大小與宣告的長度，不受分塊方式影響
   assert.ok(Math.min(...Object.values(seen)) > RUNS / 20, JSON.stringify(seen));
 }, 60_000);
 
-test("HEAD 的狀態與 header 和 GET 相同，只是沒有 body", async () => {
+test("HEAD has the same status and headers as GET, without a body", async () => {
   const header = fc.constantFrom("etag", "content-type", "content-length", "x-a");
   await fc.assert(
     fc.asyncProperty(
@@ -140,7 +140,7 @@ test("HEAD 的狀態與 header 和 GET 相同，只是沒有 body", async () => 
   );
 }, 60_000);
 
-test("schema 回報的欄位路徑完整轉成 JSON", async () => {
+test("field paths reported by a schema are fully converted to JSON", async () => {
   const key = fc.oneof(text, fc.nat(), text.map(Symbol));
   const path = fc.array(fc.oneof(key, fc.record({ key })), { maxLength: 4 });
   const issue = fc.record({ message: text, path }, { requiredKeys: ["message"] });
@@ -171,7 +171,7 @@ test("schema 回報的欄位路徑完整轉成 JSON", async () => {
   );
 }, 60_000);
 
-test("只有 IPv4 對應的位址會去掉 ::ffff:", () => {
+test("only IPv4-mapped addresses lose ::ffff:", () => {
   fc.assert(
     fc.property(fc.ipV4(), fc.ipV6(), (v4, v6) => {
       assert.equal(plainAddress(v4), v4);

@@ -22,7 +22,7 @@ async function build(name: string, source: string) {
   return { code, built: outputs.some((file) => file.startsWith(name)) };
 }
 
-test("路徑固定的程式可以編譯", async () => {
+test("builds a program whose paths are constant", async () => {
   expect(await build("fixed", "console.log(1);\n")).toEqual({ code: 0, built: true });
 }, 60_000);
 
@@ -31,7 +31,7 @@ test.each([
   ["dynamic-require", "declare const require: any;\nrequire(process.env.PLUGIN ?? '');\n"],
   ["dynamic-worker", "new Worker(process.env.PLUGIN ?? '');\n"],
 ])(
-  "%s 視為錯誤且不留下執行檔",
+  "%s is an error and leaves no executable",
   async (name, source) => {
     expect(await build(name, source)).toEqual({ code: 1, built: false });
   },

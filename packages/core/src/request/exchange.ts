@@ -21,7 +21,7 @@ export function setExchange(request: Request, exchange: Exchange): void {
 export function abortOnShutdown(request: Request): () => void {
   const { shutdown, abort } = exchanges.get(request) ?? {};
   if (!shutdown || !abort) return () => {};
-  const stop = () => abort(new Error("服務正在關閉"));
+  const stop = () => abort(new Error("The service is shutting down"));
   if (shutdown.aborted) stop();
   else shutdown.addEventListener("abort", stop, { once: true });
   return () => shutdown.removeEventListener("abort", stop);

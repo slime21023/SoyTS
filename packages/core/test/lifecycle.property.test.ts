@@ -11,7 +11,7 @@ const starts = fc.constantFrom<Behaviour>("absent", "ok", "ok", "ok", "ok", "fai
 const stops = fc.constantFrom<Behaviour>("absent", "ok", "ok", "fail", "hang");
 const plans = fc.array(fc.record({ start: starts, stop: stops }), { maxLength: 6 });
 
-test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關一次", async () => {
+test("startAll starts in order, stops in reverse, and stops each started part once", async () => {
   const seen = { started: 0, failed: 0 };
   await fc.assert(
     fc.asyncProperty(plans, async (plan) => {
@@ -85,7 +85,7 @@ test("startAll 依序啟動、反向關閉，每個啟動成功的元件只關�
   assert.ok(Math.min(seen.started, seen.failed) > RUNS / 10);
 }, 60_000);
 
-test("啟動失敗時，卡住的 stop 超過時限就放棄，其他元件仍會關閉", async () => {
+test("after a failed start, a stuck stop is given up on, and the other parts still stop", async () => {
   const stopped: string[] = [];
   const parts: Lifecycle[] = [
     { stop: async () => void stopped.push("first") },

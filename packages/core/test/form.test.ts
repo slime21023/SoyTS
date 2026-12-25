@@ -11,7 +11,7 @@ const fields: StandardSchemaV1<unknown, Fields> = {
     vendor: "test",
     validate: (value) =>
       "bad" in (value as Fields)
-        ? { issues: [{ message: "不接受 bad", path: ["bad"] }] }
+        ? { issues: [{ message: "bad isn't accepted", path: ["bad"] }] }
         : { value: value as Fields },
   },
 };
@@ -47,7 +47,7 @@ const sendRaw = (body: BodyInit, contentType = "multipart/form-data; boundary=X"
     }),
   );
 
-test("文字與檔案放進 c.form，重複的名稱是陣列", async () => {
+test("text and files go in c.form, and a repeated name is an array", async () => {
   const body = formData(
     ["note", "hi"],
     ["one", file("報表.csv", "a,1")],
@@ -64,7 +64,7 @@ test("文字與檔案放進 c.form，重複的名稱是陣列", async () => {
   });
 });
 
-test("沒有選檔案的欄位視為沒有送出，有名稱的空檔案和空字串保留", async () => {
+test("an empty file field counts as missing, but a named empty file and an empty string stay", async () => {
   const body = [
     part('name="none"; filename=""'),
     part('name="empty"; filename="a.txt"'),
@@ -76,27 +76,27 @@ test("沒有選檔案的欄位視為沒有送出，有名稱的空檔案和空�
   expect(received).not.toHaveProperty("none");
 });
 
-test("不符合 schema 回 422", async () => {
+test("data that doesn't match the schema gets a 422", async () => {
   const response = await send(upload, { body: formData(["bad", "1"]) });
   expect(response.status).toBe(422);
   expect(await response.json()).toMatchObject({ errors: [{ path: ["bad"] }] });
 });
 
 test.each([
-  ["沒有結尾", part('name="a"', "1")],
-  ["不是 multipart", "hello"],
-  ["空的 body", ""],
-])("格式錯誤回 400：%s", async (_name, body) => {
+  ["no closing boundary", part('name="a"', "1")],
+  ["not multipart", "hello"],
+  ["empty body", ""],
+])("a malformed form gets a 400: %s", async (_name, body) => {
   expect((await sendRaw(body)).status).toBe(400);
 });
 
-test("Content-Type 沒有 boundary 回 400，不是表單回 415", async () => {
+test("a Content-Type without a boundary gets a 400, and one that isn't a form a 415", async () => {
   expect((await sendRaw("--X--\r\n", "multipart/form-data")).status).toBe(400);
   expect((await sendRaw("a=1", "text/plain")).status).toBe(415);
   expect((await send(upload, { body: {} })).status).toBe(415);
 });
 
-test("urlencoded 的欄位都是字串，重複的名稱是陣列", async () => {
+test("urlencoded fields are strings, and a repeated name is an array", async () => {
   const type = "Application/X-WWW-Form-Urlencoded; charset=UTF-8";
   const response = await sendRaw("note=a+b%26%E4%B8%AD&many=1&many=2&empty=&flag&bad%=%zz", type);
   expect(await response.json()).toEqual({
@@ -109,7 +109,7 @@ test("urlencoded 的欄位都是字串，重複的名稱是陣列", async () => 
   expect(await (await sendRaw("", type)).json()).toEqual({});
 });
 
-test("urlencoded 不符合 schema 回 422，超過上限回 413", async () => {
+test("urlencoded data gets a 422 if it doesn't match the schema and a 413 if it's too large", async () => {
   const status = async (fields: Record<string, string>) =>
     (await send(upload, { body: new URLSearchParams(fields) })).status;
   expect(await status({ ok: "1" })).toBe(200);
@@ -117,7 +117,7 @@ test("urlencoded 不符合 schema 回 422，超過上限回 413", async () => {
   expect(await status({ a: "a".repeat(5000) })).toBe(413);
 });
 
-test("guard 可以先用 clone 讀原始內容，例如檢查 webhook 簽章", async () => {
+test("a guard can read the raw content from a clone first, such as to check a webhook signature", async () => {
   const seen: string[] = [];
   const route = post("/")
     .use(async (c) => void seen.push(await c.request.clone().text()))
@@ -128,14 +128,14 @@ test("guard 可以先用 clone 讀原始內容，例如檢查 webhook 簽章", a
   expect(seen).toEqual(["text=a+b"]);
 });
 
-test("超過上限回 413，沒有 Content-Length 也一樣", async () => {
+test("a body that's too large gets a 413, even without Content-Length", async () => {
   const large = formData(["a", file("a.csv", "a".repeat(5000))]);
   expect((await send(upload, { body: large })).status).toBe(413);
   const stream = new Response(part('name="a"', "a".repeat(5000))).body as ReadableStream;
   expect((await sendRaw(stream)).status).toBe(413);
 });
 
-test("stream 檢查 Content-Type，交出還沒讀取的 body", async () => {
+test("stream checks the Content-Type and passes on the unread body", async () => {
   const route = post("/", { maxBodyBytes: 8 })
     .stream("application/pdf", "Image/*")
     .handle(async (c) => new Response(await new Response(c.stream).text()));
@@ -155,19 +155,19 @@ test("stream 檢查 Content-Type，交出還沒讀取的 body", async () => {
   expect(await (await send(any)).text()).toBe("");
 });
 
-test("stream 的 Content-Type 寫錯時，宣告當下就報錯", () => {
+test("an invalid Content-Type for stream throws at declaration", () => {
   for (const type of ["pdf", "image/png; q=1", "*/png", ""]) {
     expect(() => post("/").stream(type)).toThrow(TypeError);
   }
 });
 
-test("一條路由只能宣告一個 body、form 或 stream", () => {
+test("a route can declare only one of body, form, and stream", () => {
   expect(() => post("/both").body(fields).form(fields)).toThrow("POST /both");
   expect(() => post("/both").form(fields).stream("*/*")).toThrow(TypeError);
   expect(() => post("/twice").form(fields).form(fields)).toThrow(TypeError);
 });
 
-test("send 原樣送出 Blob", async () => {
+test("send sends a Blob as it is", async () => {
   const raw = post("/").handle(
     async (c) => new Response(`${c.request.headers.get("content-type")} ${await c.request.text()}`),
   );

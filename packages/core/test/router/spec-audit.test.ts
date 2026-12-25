@@ -31,7 +31,7 @@ const fns = [function g0() {}, function g1() {}, function g2() {}];
 const pick = (ids: number[]) => ids.map((id) => fns[id] as () => void);
 
 test(
-  "404、405、OPTIONS 與 HEAD 的判定和規格相同",
+  "404, 405, OPTIONS, and HEAD match the specification",
   () => {
     const seen: Record<string, number> = { handle: 0, describe: 0, notAllowed: 0, notFound: 0 };
     const tables = fc.record(
@@ -68,7 +68,7 @@ test(
 );
 
 test(
-  "路由稽核接受的情況和規格相同",
+  "the route audit accepts the same cases as the specification",
   () => {
     const seen = { ok: 0, bypass: 0 };
     const ending = fc.constantFrom("", "", "/", "/*rest");
@@ -110,7 +110,7 @@ test(
 );
 
 test(
-  "互相重疊的 scope 接受的情況和規格相同",
+  "overlapping scopes are accepted in the same cases as in the specification",
   () => {
     const seen = { ok: 0, refused: 0 };
     const scopes = fc.uniqueArray(

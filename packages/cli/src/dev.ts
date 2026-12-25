@@ -10,7 +10,7 @@ import { generate, watch } from "./openapi.ts";
 export async function dev(entry: string, openapi?: string): Promise<number> {
   for (const path of openapi === undefined ? [entry] : [entry, openapi]) {
     if (await Bun.file(path).exists()) continue;
-    console.error(`找不到 ${path}`);
+    console.error(`Can't find ${path}`);
     return 1;
   }
   // Without a document, the app's import would fail on the first run, so generate it first. If that

@@ -63,7 +63,7 @@ function withUrl(request: Request, url: string): Request {
  */
 export function behindProxy(app: App, { hops }: ProxyOptions): App {
   if (!Number.isInteger(hops) || hops < 0) {
-    throw new RangeError(`hops 要是 0 以上的整數：${hops}`);
+    throw new RangeError(`hops must be an integer of 0 or more: ${hops}`);
   }
   if (hops === 0) return app;
   function forward(original: Request, connection: Connection) {

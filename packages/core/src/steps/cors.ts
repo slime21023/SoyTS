@@ -43,7 +43,7 @@ export function assertOrigin(origin: string, owner = "cors"): void {
   }
   if (!valid) {
     throw new TypeError(
-      `${owner} 的來源 "${origin}" 不合法，要寫成 "https://app.example.com"：小寫，沒有路徑、預設的 port 和萬用字元`,
+      `Invalid ${owner} origin "${origin}". Write it like "https://app.example.com", in lowercase and without a path, default port, or wildcard`,
     );
   }
 }
@@ -66,14 +66,14 @@ export function cors({
   maxAgeSeconds = 600,
 }: CorsOptions): Wrap<Base> {
   if (origins === "*") {
-    if (credentials) throw new TypeError('cors 的 credentials 不可搭配 origins: "*"');
+    if (credentials) throw new TypeError('cors cannot combine credentials with origins: "*"');
   } else {
     // A string without brackets would be split into characters.
-    if (!Array.isArray(origins)) throw new TypeError('cors 的 origins 要是陣列或 "*"');
+    if (!Array.isArray(origins)) throw new TypeError('The origins of cors must be an array or "*"');
     for (const origin of origins) assertOrigin(origin);
   }
   if (!Number.isInteger(maxAgeSeconds) || maxAgeSeconds < 0) {
-    throw new RangeError(`cors 的 maxAgeSeconds 不能是 ${maxAgeSeconds}`);
+    throw new RangeError(`Invalid maxAgeSeconds of cors: ${maxAgeSeconds}`);
   }
   const allowed = new Set(origins === "*" ? [] : origins);
 
@@ -129,7 +129,9 @@ export function cors({
 /** Routes have no OPTIONS of their own, so a cors on a route would never get the preflight. */
 export function assertNoCors(label: string, steps: readonly AnyStep[]): void {
   if (steps.some((step) => corsSteps.has(step))) {
-    throw new TypeError(`${label} 的 cors 收不到預檢請求，要放在 group 的步驟裡`);
+    throw new TypeError(
+      `The cors of ${label} never gets preflight requests. Move it to the steps of a group`,
+    );
   }
 }
 
@@ -142,10 +144,14 @@ export function assertCorsFirst(label: string, steps: readonly AnyStep[]): void 
   if (index < 0) return;
   const guard = steps.slice(0, index).find((step) => typeof step === "function");
   if (guard) {
-    const name = guard.name || "沒有名稱的 guard";
-    throw new TypeError(`group "${label}" 的 cors 要放在 ${name} 前面，否則預檢請求會被拒絕`);
+    const name = guard.name || "an unnamed guard";
+    throw new TypeError(
+      `The cors of group "${label}" must come before ${name}, or preflight requests are rejected`,
+    );
   }
   if (steps.slice(index + 1).some((step) => corsSteps.has(step))) {
-    throw new TypeError(`group "${label}" 有兩個 cors，外層的會先回應預檢，只能留一個`);
+    throw new TypeError(
+      `group "${label}" has two cors steps, and the outer one answers preflight requests first. Keep only one`,
+    );
   }
 }

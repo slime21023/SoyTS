@@ -22,9 +22,9 @@ curl -fsS "$url" >/dev/null
 
 docker kill --signal TERM "$name" >/dev/null
 sleep 1
-echo "延遲期間的回應：$(curl -fsS "$url")"
+echo "Response during the delay: $(curl -fsS "$url")"
 
 code=$(docker wait "$name")
 docker logs "$name" 2>&1 | tail -3
-echo "結束代碼：$code"
+echo "Exit code: $code"
 test "$code" = 0

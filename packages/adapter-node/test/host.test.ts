@@ -21,7 +21,7 @@ function send(port: string, target: string, host: string): Promise<string> {
   });
 }
 
-test("拒絕不是路徑的請求目標與反斜線", async () => {
+test("rejects request targets that aren't paths, and backslashes", async () => {
   const server = createServer({ fetch: () => new Response("ok") }, { port: 0 });
   await server.start();
   try {
@@ -33,7 +33,7 @@ test("拒絕不是路徑的請求目標與反斜線", async () => {
   }
 });
 
-test("回應串流時就算發生垃圾回收，用戶端中斷仍會中止 c.signal", async () => {
+test("a disconnect during a stream aborts c.signal even after garbage collection", async () => {
   setFlagsFromString("--expose-gc");
   const gc = runInNewContext("gc") as () => void;
   const { get } = routes();

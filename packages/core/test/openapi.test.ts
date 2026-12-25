@@ -42,7 +42,7 @@ const jsonOf = (response: { content: Record<string, { schema: unknown }> }) =>
 const problemOf = (response: { content: Record<string, { schema: unknown }> }) =>
   response.content["application/problem+json"]?.schema;
 
-test("路徑含外層前綴，請求用 input 格式，回應用 output 格式", () => {
+test("paths include outer prefixes, requests use the input format, and responses the output format", () => {
   const body = schema(object({ made: string }), object({ sent: string }));
   const page = { type: "object", properties: { page: { type: "integer" }, q: string } };
   const document = generate(
@@ -72,7 +72,7 @@ test("路徑含外層前綴，請求用 input 格式，回應用 output 格式",
   expect(jsonOf(responses[201])).toEqual(object({ made: string }));
 });
 
-test("header 與 cookie 列為參數，並自動列出 422", () => {
+test("headers and cookies are parameters, and a 422 is listed automatically", () => {
   const tenant = { type: "string", minLength: 1 };
   const { parameters, responses } = generate(
     get("/")
@@ -96,7 +96,7 @@ test("header 與 cookie 列為參數，並自動列出 422", () => {
   }
 });
 
-test("框架的錯誤自動列出，沒有驗證的路由只有 default", () => {
+test("framework errors are listed automatically, and a route without validation has only default", () => {
   const document = generate(
     get("/plain").handle(handler),
     post("/checked")
@@ -110,7 +110,7 @@ test("框架的錯誤自動列出，沒有驗證的路由只有 default", () => 
   expect(document.components.schemas.ValidationProblem.required).toContain("errors");
 });
 
-test("form 有檔案時只列 multipart/form-data，自動列出的錯誤和 body 相同", () => {
+test("a form with files lists only multipart/form-data, with the same automatic errors as body", () => {
   const file = object({ file: { type: "string", format: "binary" } });
   const { requestBody, responses } = generate(post("/").form(schema(file)).handle(handler)).paths[
     "/"
@@ -122,7 +122,7 @@ test("form 有檔案時只列 multipart/form-data，自動列出的錯誤和 bod
   expect(Object.keys(responses)).toEqual(["400", "413", "415", "422", "default"]);
 });
 
-test("form 沒有檔案時也列出 urlencoded，用 $ref 引用的檔案也認得出來", () => {
+test("a form without files also lists urlencoded, and files behind a $ref are recognized", () => {
   const typesOf = (form: object) =>
     Object.keys(
       generate(post("/").form(schema(form)).handle(handler)).paths["/"].post.requestBody.content,
@@ -139,7 +139,7 @@ test("form 沒有檔案時也列出 urlencoded，用 $ref 引用的檔案也認�
   expect(typesOf({ ...object({ files }), $defs: { Upload } })).toEqual(["multipart/form-data"]);
 });
 
-test("stream 列出每一種 Content-Type，沒有 schema 就不會有 422", () => {
+test("stream lists every Content-Type and has no 422 without a schema", () => {
   const { requestBody, responses } = generate(
     post("/").stream("application/pdf", "image/*").handle(handler),
   ).paths["/"].post;
@@ -151,33 +151,33 @@ test("stream 列出每一種 Content-Type，沒有 schema 就不會有 422", () 
   expect(Object.keys(responses)).toEqual(["400", "413", "415", "default"]);
 });
 
-test("宣告的錯誤：字串是說明，schema 是 problem+json 的額外欄位", () => {
+test("declared errors: a string is a description, and a schema has the extra fields of problem+json", () => {
   const conflict = object(
     { left: { type: "integer" } },
-    { description: "庫存不足", additionalProperties: false },
+    { description: "Out of stock", additionalProperties: false },
   );
   const { responses } = generate(
     post("/", {
-      responses: { 204: "已處理", 404: "找不到", 409: schema(conflict), 422: "欄位錯誤" },
+      responses: { 204: "Done", 404: "Not found", 409: schema(conflict), 422: "Invalid fields" },
     })
       .body(schema(object({})))
       .handle(handler),
   ).paths["/"].post;
-  expect(responses[204]).toEqual({ description: "已處理" });
-  expect(responses[404].description).toBe("找不到");
+  expect(responses[204]).toEqual({ description: "Done" });
+  expect(responses[404].description).toBe("Not found");
   expect(problemOf(responses[404])).toEqual(problem);
-  expect(responses[409].description).toBe("庫存不足");
+  expect(responses[409].description).toBe("Out of stock");
   expect(problemOf(responses[409])).toMatchObject({
     properties: { status: { type: "integer" }, left: { type: "integer" } },
     required: ["type", "title", "status", "left"],
     additionalProperties: false,
   });
   // Changes only the description and keeps the framework's more specific format.
-  expect(responses[422].description).toBe("欄位錯誤");
+  expect(responses[422].description).toBe("Invalid fields");
   expect(problemOf(responses[422])).toEqual({ $ref: "#/components/schemas/ValidationProblem" });
 });
 
-test("宣告的錯誤與框架的錯誤狀態碼相同時並列，union 的每一種都含標準欄位", () => {
+test("a declared error is listed next to the framework's for the same status, and every member of a union has the standard fields", () => {
   const either = schema({
     anyOf: [object({ a: string }), { $ref: "#/$defs/B" }],
     $defs: { B: object({ b: string }) },
@@ -198,7 +198,7 @@ test("宣告的錯誤與框架的錯誤狀態碼相同時並列，union 的每�
   });
 });
 
-test("$defs 搬到 components：相同的共用，同名不同內容的分開，遞迴會結束", () => {
+test("$defs move to components: equal ones are shared, different ones with the same name are kept apart, and recursion ends", () => {
   const uses = (Item: object) =>
     schema({ ...object({ item: { $ref: "#/$defs/Item" } }), $defs: { Item } });
   const tree = schema(object({ children: { type: "array", items: { $ref: "#" } } }));
@@ -221,7 +221,7 @@ test("$defs 搬到 components：相同的共用，同名不同內容的分開，
   expect(JSON.stringify(document)).not.toContain("$defs");
 });
 
-test("hidden 的路由不列入，也不檢查能不能表達", () => {
+test("hidden routes are left out and not checked", () => {
   const document = generate(
     get("/files/*path", { hidden: true }).handle(handler),
     get("/a").handle(handler),
@@ -234,7 +234,7 @@ const session = { type: "apiKey", in: "cookie", name: "sid" } as const;
 const key = { type: "apiKey", in: "header", name: "x-key" } as const;
 const guarded = (schemes: SecuritySchemes) => describeSecurity(() => {}, schemes);
 
-test("登入方式取自路由經過的 guard，沒有經過的路由是公開的", () => {
+test("security schemes come from the guards of a route, and a route without them is public", () => {
   const user = guarded({ bearer, session });
   const document = generate(
     get("/login").handle(handler),
@@ -243,7 +243,7 @@ test("登入方式取自路由經過的 guard，沒有經過的路由是公開�
       [user],
       [
         get("/").use(user).handle(handler),
-        get("/keys", { responses: { 401: "請先登入" } })
+        get("/keys", { responses: { 401: "Sign in first" } })
           .use(guarded({ key }))
           .handle(handler),
       ],
@@ -264,43 +264,43 @@ test("登入方式取自路由經過的 guard，沒有經過的路由是公開�
     { bearer: [], key: [] },
     { session: [], key: [] },
   ]);
-  expect(keys.responses[401].description).toBe("請先登入");
+  expect(keys.responses[401].description).toBe("Sign in first");
 });
 
-test("沒有標明登入方式時，文件不含 securitySchemes", () => {
+test("without described security, the document has no securitySchemes", () => {
   expect(generate(get("/").handle(handler)).components).not.toHaveProperty("securitySchemes");
 });
 
-test("登入方式的名稱不合法或沒有內容時，標明當下就報錯", () => {
+test("an invalid scheme name or no scheme throws at once", () => {
   expect(() => guarded({ 登入: bearer })).toThrow("登入");
-  expect(() => guarded({})).toThrow("至少");
+  expect(() => guarded({})).toThrow("at least one");
 });
 
 const plain: StandardSchemaV1 = {
   "~standard": { version: 1, vendor: "plain", validate: (value) => ({ value }) },
 };
 test.each<[string, Item<Base>[], RegExp]>([
-  ["* 參數", [get("/files/*path").handle(handler)], /GET \/files\/\*path .*hidden/],
-  ["不支援的方法", [on("PURGE")("/").handle(handler)], /PURGE \/ /],
+  ["a * parameter", [get("/files/*path").handle(handler)], /GET \/files\/\*path .*hidden/],
+  ["an unsupported method", [on("PURGE")("/").handle(handler)], /PURGE \/ /],
   [
-    "只有參數名稱不同的路徑",
+    "paths that differ only in parameter names",
     [get("/u/:id").handle(handler), post("/u/:name").handle(handler)],
     /POST \/u\/:name .*\/u\/\{id\}/,
   ],
-  ["沒有內建轉換", [post("/").body(plain).handle(handler)], /plain.*convert/],
-  ["query 不是物件", [get("/").query(schema(string)).handle(handler)], /query/],
-  ["cookies 不是物件", [get("/").cookies(schema(string)).handle(handler)], /cookies/],
+  ["no built-in conversion", [post("/").body(plain).handle(handler)], /plain.*convert/],
+  ["a query that isn't an object", [get("/").query(schema(string)).handle(handler)], /query/],
+  ["cookies that aren't an object", [get("/").cookies(schema(string)).handle(handler)], /cookies/],
   [
-    "header 的名稱有大寫",
+    "an uppercase header name",
     [
       get("/")
         .headers(schema(object({ "X-Tenant": string })))
         .handle(handler),
     ],
-    /小寫.*X-Tenant/,
+    /lowercase.*X-Tenant/,
   ],
   [
-    "OpenAPI 會忽略的 header",
+    "a header that OpenAPI ignores",
     [
       get("/")
         .headers(schema(object({ authorization: string })))
@@ -308,14 +308,18 @@ test.each<[string, Item<Base>[], RegExp]>([
     ],
     /authorization.*describeSecurity/,
   ],
-  ["錯誤不是物件", [get("/", { responses: { 404: schema(string) } }).handle(handler)], /物件/],
   [
-    "204 有 body",
+    "an error that isn't an object",
+    [get("/", { responses: { 404: schema(string) } }).handle(handler)],
+    /must be an object/,
+  ],
+  [
+    "a 204 with a body",
     [get("/", { responses: { 204: schema(string) } }).handle(() => reply(204, ""))],
     /204/,
   ],
   [
-    "同名但內容不同的登入方式",
+    "different security schemes with the same name",
     [
       get("/a")
         .use(guarded({ login: bearer }))
@@ -326,12 +330,12 @@ test.each<[string, Item<Base>[], RegExp]>([
     ],
     /GET \/b .*login/,
   ],
-  ["狀態碼不合法", [get("/", { responses: { 99: "x" } }).handle(handler)], /99/],
-])("%s 無法表達就報錯並指出路由", (_name, items, message) => {
+  ["an invalid status code", [get("/", { responses: { 99: "x" } }).handle(handler)], /99/],
+])("an error names the route: %s", (_name, items, message) => {
   expect(() => generate(...items)).toThrow(message);
 });
 
-test("convert 取代內建的轉換", () => {
+test("convert replaces the built-in conversion", () => {
   const app = createApp([post("/").body(plain).handle(handler)]);
   const directions: string[] = [];
   openapi(app, {
@@ -344,7 +348,7 @@ test("convert 取代內建的轉換", () => {
   expect(directions).toEqual(["input"]);
 });
 
-test("SSE 列出 text/event-stream 與每種事件的格式", () => {
+test("SSE lists text/event-stream and the format of every event", () => {
   const stream = events({ joined: schema(object({ name: string })), left: schema(string) });
   const { responses } = generate(
     get("/a", { responses: { 200: stream } }).handle((c) =>
@@ -352,7 +356,7 @@ test("SSE 列出 text/event-stream 與每種事件的格式", () => {
     ),
   ).paths["/a"].get;
   expect(responses[200]).toEqual({
-    description: "事件串流：joined、left",
+    description: "Event stream: joined, left",
     content: {
       "text/event-stream": {
         schema: string,

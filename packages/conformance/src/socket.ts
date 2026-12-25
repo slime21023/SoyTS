@@ -16,7 +16,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 async function within<T>(ms: number, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`超過 ${ms} 毫秒`)), ms);
+    timer = setTimeout(() => reject(new Error(`Took longer than ${ms} ms`)), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
@@ -56,7 +56,7 @@ export async function dial(server: Pick<Server, "url">, path: string) {
     2000,
     new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve);
-      ws.addEventListener("error", () => reject(new Error("無法連線")));
+      ws.addEventListener("error", () => reject(new Error("Can't connect")));
     }),
   );
   /** Waits for `count` messages. */
@@ -103,7 +103,7 @@ const echo = socket("/echo").handle(async (c) => {
 
 export const socketCases: Case[] = [
   {
-    name: "WebSocket 收送文字與二進位訊息，handler 結束就關閉",
+    name: "WebSocket sends and receives text and binary messages, and closes when the handler returns",
     run: (createServer) => {
       const app = createApp([
         socket("/rooms/:id").handle(async (c) => {
@@ -127,7 +127,7 @@ export const socketCases: Case[] = [
     },
   },
   {
-    name: "WebSocket 握手經過 guard 與來源檢查，拒絕時照一般的 HTTP 回應",
+    name: "the WebSocket handshake goes through guards and the origin check, and a rejection is a normal HTTP response",
     run: (createServer) => {
       const requireToken = (c: { request: Request }) => {
         if (!new URL(c.request.url).searchParams.has("token")) throw new HttpError(401);
@@ -158,7 +158,7 @@ export const socketCases: Case[] = [
     },
   },
   {
-    name: "WebSocket 經過 behindProxy 仍可連線，子協定回覆第一個",
+    name: "WebSocket connects through behindProxy and answers with the first subprotocol",
     run: (createServer) => {
       const app = behindProxy(createApp([echo]), { hops: 1 });
       return serving(createServer, app, async (server) => {
@@ -174,7 +174,7 @@ export const socketCases: Case[] = [
     },
   },
   {
-    name: "WebSocket 的 handler 出錯以 1011 關閉，訊息太大以 1009 關閉",
+    name: "WebSocket closes with 1011 after a handler error and with 1009 after a message that's too large",
     run: (createServer) => {
       const app = createApp(
         [
@@ -196,7 +196,7 @@ export const socketCases: Case[] = [
     },
   },
   {
-    name: "WebSocket 的用戶端直接斷線時，迴圈結束，c.signal 中止",
+    name: "when a WebSocket client disappears, the loop ends and c.signal aborts",
     run: async (createServer) => {
       const finished = Promise.withResolvers<boolean>();
       const app = createApp([
@@ -213,7 +213,7 @@ export const socketCases: Case[] = [
     },
   },
   {
-    name: "WebSocket 的用戶端不收資料時 send 會等待，斷線後放開",
+    name: "send waits while a WebSocket client doesn't read, and is released by a disconnect",
     run: async (createServer) => {
       const total = 1000;
       let sent = 0;
@@ -234,7 +234,7 @@ export const socketCases: Case[] = [
         await sleep(500);
         const stalled = sent;
         await sleep(200);
-        assert.ok(stalled < total, "沒有等待用戶端");
+        assert.ok(stalled < total, "It didn't wait for the client");
         assert.equal(sent, stalled);
         connection.destroy();
         await within(2000, finished.promise);
@@ -242,7 +242,7 @@ export const socketCases: Case[] = [
     },
   },
   {
-    name: "WebSocket 的 handler 處理得慢時，訊息不會遺失",
+    name: "a slow WebSocket handler loses no messages",
     run: (createServer) => {
       const app = createApp([
         socket("/", { maxMessageBytes: 200_000 }).handle(async (c) => {
@@ -266,7 +266,7 @@ export const socketCases: Case[] = [
     },
   },
   {
-    name: "關閉時 WebSocket 以 1001 結束，不理會的 handler 到期限時切斷",
+    name: "WebSocket ends with 1001 at shutdown, and a handler that ignores it is cut off at the deadline",
     run: async (createServer) => {
       const ignored = Promise.withResolvers<boolean>();
       const app = createApp([

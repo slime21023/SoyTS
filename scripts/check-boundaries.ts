@@ -19,18 +19,18 @@ for await (const path of new Bun.Glob("packages/*/package.json").scan(".")) {
   const manifest = await Bun.file(path).json();
   const rule = allowed[manifest.name];
   if (rule === undefined) {
-    violations.push(`${manifest.name}：新套件要先在 scripts/check-boundaries.ts 登記`);
+    violations.push(`${manifest.name}: register the new package in scripts/check-boundaries.ts`);
     continue;
   }
   const deps = { ...manifest.dependencies, ...manifest.peerDependencies };
   for (const dep of Object.keys(deps)) {
     if (dep.startsWith("@soyts/") && !rule.includes(dep)) {
-      violations.push(`${manifest.name} 不可相依 ${dep}`);
+      violations.push(`${manifest.name} can't depend on ${dep}`);
     }
   }
   if (manifest.name === "@soyts/core") {
     for (const dep of Object.keys(deps).filter((name) => !coreExternal.includes(name))) {
-      violations.push(`@soyts/core 不可相依 ${dep}`);
+      violations.push(`@soyts/core can't depend on ${dep}`);
     }
   }
 }
@@ -50,14 +50,14 @@ for (const root of ["packages/core/src/router", "packages/core/test/router"]) {
     for (const specifier of imports) {
       if (!specifier.startsWith(".")) {
         // Tests can use test tools. The source can't have any external dependency.
-        if (root.includes("/src/")) violations.push(`${path} 不可相依 ${specifier}`);
+        if (root.includes("/src/")) violations.push(`${path} can't depend on ${specifier}`);
         continue;
       }
       const target = new URL(specifier, `file:///${path}`).pathname.slice(1);
       const inside = ["packages/core/src/router/", "packages/core/test/router/"];
       const allowedRoots = root.includes("/src/") ? inside.slice(0, 1) : inside;
       if (!allowedRoots.some((dir) => target.startsWith(dir))) {
-        violations.push(`${path} 不可匯入目錄外的 ${specifier}`);
+        violations.push(`${path} can't import ${specifier} from outside its directory`);
       }
     }
   }
@@ -71,7 +71,7 @@ for await (const file of new Bun.Glob("*/**/*.ts").scan(source)) {
   const path = file.replaceAll("\\", "/");
   const layer = layers.indexOf(path.split("/")[0] as string);
   if (layer === -1) {
-    violations.push(`${source}/${path}：新目錄要先在 scripts/check-boundaries.ts 登記`);
+    violations.push(`${source}/${path}: register the new directory in scripts/check-boundaries.ts`);
     continue;
   }
   const text = await Bun.file(`${source}/${path}`).text();
@@ -81,7 +81,7 @@ for await (const file of new Bun.Glob("*/**/*.ts").scan(source)) {
     if (target === "logger.ts" || layers.slice(0, layer + 1).includes(target.split("/")[0] ?? "")) {
       continue;
     }
-    violations.push(`${source}/${path} 不可匯入上層的 ${target}`);
+    violations.push(`${source}/${path} can't import ${target} from a higher layer`);
   }
 }
 

@@ -11,7 +11,7 @@ const named: StandardSchemaV1<unknown, { name: string }> = {
     validate: (value) =>
       typeof (value as { name?: unknown }).name === "string"
         ? { value: value as { name: string } }
-        : { issues: [{ message: "name 必須是字串" }] },
+        : { issues: [{ message: "name must be a string" }] },
   },
 };
 
@@ -23,7 +23,7 @@ const rename = routes<SignedIn>()
   })
   .handle((c) => Response.json([c.user, c.params.id, c.body.name]));
 
-test("外層資料直接給，驗證、步驟與錯誤轉換照常執行", async () => {
+test("outer data is given directly, and validation, steps, and error handling run as usual", async () => {
   const given = { user: "ann" };
   const ok = await send(rename, { given, params: { id: "a/b ?" }, body: { name: "x" } });
   expect(await ok.json()).toEqual(["ann", "a/b ?", "x"]);
@@ -33,7 +33,7 @@ test("外層資料直接給，驗證、步驟與錯誤轉換照常執行", async
   );
 });
 
-test("可以送 query、header，並沿用路由自己的限制", async () => {
+test("sends a query and headers, and keeps the route's own limits", async () => {
   const { get, post } = routes();
   const echo = get("/", { bypasses: ["/admin"] }).handle((c) =>
     Response.json([new URL(c.request.url).search, c.request.headers.get("x-a")]),
@@ -52,7 +52,7 @@ test("可以送 query、header，並沿用路由自己的限制", async () => {
   expect((await send(broken, {}, { logger: silent })).status).toBe(500);
 });
 
-test("外層前綴的參數和 * 參數", async () => {
+test("parameters of outer prefixes and * parameters", async () => {
   type Team = Base & { params: { team: string } };
   const { get } = routes<Team>();
   const root = get("/").handle((c) => new Response(c.params.team));

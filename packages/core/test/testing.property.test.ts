@@ -32,7 +32,7 @@ const possible = (segment: string) =>
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the server rejects control characters
   segment.isWellFormed() && !/[\0-\x1f\x7f]/.test(segment) && !/^\.{0,2}$/.test(segment);
 
-test("send() 的路徑參數原樣送到 handler，送不出去的值直接丟錯", async () => {
+test("path parameters of send() arrive unchanged, and values that can't be sent throw", async () => {
   const seen = { sent: 0, refused: 0 };
   await fc.assert(
     fc.asyncProperty(value, value, value, async (org, id, rest) => {

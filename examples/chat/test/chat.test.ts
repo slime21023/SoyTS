@@ -7,7 +7,7 @@ const main = (file: string) => join(import.meta.dir, "..", "src", file);
 describe.each([
   ["Bun", [process.execPath, main("main.ts")]],
   ["Node.js", ["node", main("main.node.ts")]],
-])("在 %s 上", (_name, command) => {
+])("on %s", (_name, command) => {
   let child: Bun.Subprocess<"ignore", "pipe", "inherit">;
   let server: { url: URL };
 
@@ -29,7 +29,7 @@ describe.each([
     await child.exited;
   });
 
-  test("同一個聊天室的成員收得到彼此的訊息，其他聊天室收不到", async () => {
+  test("members of a room get each other's messages, and other rooms don't", async () => {
     const soy = await dial(server, "/rooms/tea?name=豆");
     await soy.receive(1);
     const other = await dial(server, "/rooms/coffee?name=other");
@@ -53,7 +53,7 @@ describe.each([
     other.close();
   });
 
-  test("連線前檢查名稱、聊天室與來源", async () => {
+  test("the name, room, and origin are checked before connecting", async () => {
     const attempt = async (path: string, origin?: string) => {
       const headers = { host: server.url.host, ...(origin && { origin }) };
       const { connection, status } = await handshake(server, path, headers);

@@ -41,7 +41,7 @@ async function setup() {
 
 const order = { item: "tea", quantity: 2 };
 
-test("登入後建立並讀取自己的訂單", async () => {
+test("a signed-in user creates and reads an order", async () => {
   const { call, login } = await setup();
   const ann = await login("ann");
   const created = await call("POST", "/orders", ann, order);
@@ -51,7 +51,7 @@ test("登入後建立並讀取自己的訂單", async () => {
   expect(((await (await call("GET", "/orders", ann)).json()) as unknown[]).length).toBe(1);
 });
 
-test("密碼錯誤、沒有 token、假 token 與過期 token 都回 401", async () => {
+test("a wrong password and a missing, fake, or expired token get a 401", async () => {
   const { call } = await setup();
   const wrong = await call("POST", "/login", undefined, { name: "ann", password: "no" });
   expect(wrong.status).toBe(401);
@@ -62,7 +62,7 @@ test("密碼錯誤、沒有 token、假 token 與過期 token 都回 401", async
   }
 });
 
-test("別人的訂單回 404，不能讀也不能取消", async () => {
+test("someone else's order gets a 404 for reading and cancelling", async () => {
   const { call, login } = await setup();
   const ann = await login("ann");
   const bob = await login("bob");
@@ -72,14 +72,14 @@ test("別人的訂單回 404，不能讀也不能取消", async () => {
   expect((await (await call("GET", "/orders", bob)).json()) as unknown[]).toEqual([]);
 });
 
-test("輸入不合規回 422，沒有寫入", async () => {
+test("invalid input gets a 422 and writes nothing", async () => {
   const { db, call, login } = await setup();
   const ann = await login("ann");
   expect((await call("POST", "/orders", ann, { item: "", quantity: 0 })).status).toBe(422);
   expect(await db.allOrders()).toEqual([]);
 });
 
-test("上傳 CSV 匯入訂單，有一行不合規就整批拒絕", async () => {
+test("a CSV upload imports orders, and one invalid line rejects the whole file", async () => {
   const { db, call, login } = await setup();
   const upload = (token: string | undefined, content: string) => {
     const form = new FormData();
@@ -102,7 +102,7 @@ test("上傳 CSV 匯入訂單，有一行不合規就整批拒絕", async () => 
   ]);
 });
 
-test("重複取消回 409，同時取消只有一個成功", async () => {
+test("cancelling twice gets a 409, and only one concurrent cancel succeeds", async () => {
   const { call, login } = await setup();
   const ann = await login("ann");
   await call("POST", "/orders", ann, order);
@@ -119,7 +119,7 @@ test("重複取消回 409，同時取消只有一個成功", async () => {
   expect((await call("POST", "/orders/1/cancel", ann)).status).toBe(409);
 });
 
-test("管理員區域的權限", async () => {
+test("access to the admin area", async () => {
   const { call, login } = await setup();
   const ann = await login("ann");
   const root = await login("root");
@@ -131,7 +131,7 @@ test("管理員區域的權限", async () => {
   expect((await call("GET", "/admin/nothing")).status).toBe(401);
 });
 
-test("訂閱自己的訂單，取消時收到通知並結束", async () => {
+test("a subscription to an order reports its cancellation and ends", async () => {
   const { call, login } = await setup();
   const [ann, bob] = [await login("ann"), await login("bob")];
   await call("POST", "/orders", ann, order);

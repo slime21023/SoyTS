@@ -53,7 +53,7 @@ const app = createApp(
           .use(loadPost)
           .wrap(transaction)
           .handle((c) => {
-            if (c.params.post === "bad") throw new Error("失敗");
+            if (c.params.post === "bad") throw new Error("failed");
             c.tx.log.push(c.post);
             return new Response(null, { status: 201 });
           }),
@@ -68,19 +68,19 @@ const call = (path: string, user?: string, method = "GET") =>
     new Request(`http://localhost${path}`, { method, headers: user ? { "x-user": user } : {} }),
   );
 
-test("guard 提供的資料依序併入 c，參數在 guard 裡就拿得到", async () => {
+test("data from guards is added to c in order, and guards can read parameters", async () => {
   expect(await (await call("/posts/1", "ann")).text()).toBe("ann:1");
   expect((await call("/posts/1")).status).toBe(401);
 });
 
-test("wrap 交出資料，並依成敗收尾", async () => {
+test("a wrap adds data and finishes depending on the result", async () => {
   events.length = 0;
   expect((await call("/posts/1", "ann", "POST")).status).toBe(201);
   expect((await call("/posts/bad", "ann", "POST")).status).toBe(500);
-  expect(events).toEqual(["commit ann:1", "rollback 失敗"]);
+  expect(events).toEqual(["commit ann:1", "rollback failed"]);
 });
 
-test("每個請求有自己的 c", async () => {
+test("every request has its own c", async () => {
   const bodies = await Promise.all(
     ["a", "b"].map(async (user) => (await call("/posts/1", user)).text()),
   );
@@ -161,14 +161,14 @@ export function typeChecks() {
 
   // With a 2xx schema, return reply(). Extra fields are allowed and removed before sending.
   const row = { name: "a", secret: "b" };
-  const shared = { 200: named, 404: "找不到" };
+  const shared = { 200: named, 404: "Not found" };
   get("/k", { responses: shared }).handle(() => reply(200, row));
   get("/k", { responses: { ...shared, 409: named } }).handle(async () => reply(200, row));
-  get("/k", { responses: { 200: named, 202: named, 304: "未變更" } }).handle((c) => {
+  get("/k", { responses: { 200: named, 202: named, 304: "Not modified" } }).handle((c) => {
     if (c.route) return new Response(null, { status: 304 });
     return c.requestId ? reply(200, row) : reply(202, row);
   });
-  get("/k", { responses: { 200: "CSV 檔" } }).handle(() => new Response("a,b"));
+  get("/k", { responses: { 200: "A CSV file" } }).handle(() => new Response("a,b"));
   // @ts-expect-error with a schema, a handler can't create a Response
   get("/k", { responses: shared }).handle(() => Response.json(row));
   // @ts-expect-error name is missing

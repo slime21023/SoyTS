@@ -37,7 +37,7 @@ const { items } = fc.letrec<{ items: Item[]; item: Item }>((tie) => ({
 }));
 
 test(
-  "任何建得起來的 app，受保護前綴底下的請求都經過它的 guard",
+  "in any app that can be created, requests under a protected prefix go through its guards",
   async () => {
     const seen = { built: 0, refused: 0, guarded: 0 };
     const requests = fc.array(fc.array(fc.constantFrom("a", "b", "admin", "z"), { maxLength: 4 }), {
@@ -81,7 +81,7 @@ test(
         } catch (error) {
           assert.ok(
             !(error instanceof TypeError),
-            `建立 app 時出現非預期的錯誤：${(error as Error).message}`,
+            `Unexpected error while creating the app: ${(error as Error).message}`,
           );
           seen.refused++;
           return;
@@ -103,7 +103,7 @@ test(
             if (guards.length) seen.guarded++;
             assert.ok(
               guards.every((g) => ran.includes(g)),
-              `/${segs.join("/")} 跳過了 /${prefix.join("/")} 的 guard`,
+              `/${segs.join("/")} bypassed the guards of /${prefix.join("/")}`,
             );
           }
         }
@@ -111,7 +111,7 @@ test(
       { numRuns: RUNS },
     );
     console.log(
-      `apps: ${seen.built} 建成，${seen.refused} 拒絕；檢查 ${seen.guarded} 個受保護請求`,
+      `apps: ${seen.built} created, ${seen.refused} rejected; ${seen.guarded} protected requests checked`,
     );
     assert.ok(Math.min(seen.built, seen.refused, seen.guarded) > RUNS / 10);
   },

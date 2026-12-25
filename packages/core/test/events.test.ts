@@ -29,7 +29,7 @@ const readerOf = (response: Response) =>
     .pipeThrough(new TextDecoderStream() as never)
     .getReader() as unknown as ReadableStreamDefaultReader<string>;
 
-test("依 schema 過濾資料，來源結束時正常結束", async () => {
+test("filters data by the schema and ends normally with the source", async () => {
   const response = respond(async function* () {
     const user = { name: "ann\n\nevent: left", passwordHash: "x" };
     yield { event: "joined", id: "7", data: user };
@@ -43,7 +43,7 @@ test("依 schema 過濾資料，來源結束時正常結束", async () => {
   );
 });
 
-test("資料不合格、id 有換行、沒有宣告的事件都會中斷，並讓來源清理", async () => {
+test("invalid data, a line break in id, and an undeclared event cut the stream and let the source clean up", async () => {
   const bad = [
     { event: "joined", data: { name: 1 } },
     { event: "joined", id: "1\ndata: x", data: { name: "ann" } },
@@ -64,7 +64,7 @@ test("資料不合格、id 有換行、沒有宣告的事件都會中斷，並�
   }
 });
 
-test("來源丟出的錯誤會中斷串流", async () => {
+test("an error in the source cuts the stream", async () => {
   const response = respond(async function* () {
     yield { event: "joined", data: { name: "ann" } };
     throw new Error("boom");
@@ -72,7 +72,7 @@ test("來源丟出的錯誤會中斷串流", async () => {
   expect(response.text()).rejects.toThrow("boom");
 });
 
-test("沒有事件時送出註解，來源只等待一次", async () => {
+test("sends comments while there are no events, and waits for the source only once", async () => {
   let calls = 0;
   const abort = new AbortController();
   const reader = readerOf(
@@ -97,7 +97,7 @@ test("沒有事件時送出註解，來源只等待一次", async () => {
   expect((await reader.read()).done).toBe(true);
 });
 
-test("用戶端沒有讀取時不向來源要資料", async () => {
+test("doesn't ask the source for data while the client isn't reading", async () => {
   let produced = 0;
   const reader = respond(async function* () {
     for (;;) {
@@ -112,7 +112,7 @@ test("用戶端沒有讀取時不向來源要資料", async () => {
   await reader?.cancel();
 });
 
-test("HEAD 不會啟動來源", async () => {
+test("HEAD doesn't start the source", async () => {
   let started = false;
   const app = createApp([
     get("/").handle((c) =>
@@ -128,7 +128,7 @@ test("HEAD 不會啟動來源", async () => {
   expect(started).toBe(false);
 });
 
-test("服務開始關閉時只中止 SSE 的 c.signal，已經關閉時立刻結束", async () => {
+test("shutdown aborts c.signal only for SSE, which ends at once if shutdown has already started", async () => {
   const shutdown = new AbortController();
   const signals: AbortSignal[] = [];
   const app = createApp([
@@ -158,7 +158,7 @@ test("服務開始關閉時只中止 SSE 的 c.signal，已經關閉時立刻結
   expect(await (await call("/events")).text()).toBe(": open\n\n");
 });
 
-test("串流開始前的錯誤照常回應", async () => {
+test("an error before the stream starts gets a normal response", async () => {
   const app = createApp([
     get("/")
       .use(() => {
@@ -169,13 +169,13 @@ test("串流開始前的錯誤照常回應", async () => {
   expect((await app.fetch(new Request("http://localhost/"))).status).toBe(401);
 });
 
-test("不合法的宣告立刻報錯", () => {
-  expect(() => events({ "a\nb": Person })).toThrow("事件名稱不合法");
-  expect(() => events({ "": Person })).toThrow("事件名稱不合法");
+test("an invalid declaration throws at once", () => {
+  expect(() => events({ "a\nb": Person })).toThrow("Invalid event name");
+  expect(() => events({ "": Person })).toThrow("Invalid event name");
   expect(() => events({ a: Person }, { heartbeatMs: 0 })).toThrow(RangeError);
 });
 
-test("事件名稱與資料的型別要符合宣告", () => {
+test("event names and data must have the declared types", () => {
   const c = { request: new Request("http://localhost/"), signal: new AbortController().signal };
   // @ts-expect-error the event isn't declared
   People.respond(c, async function* () {
@@ -187,13 +187,13 @@ test("事件名稱與資料的型別要符合宣告", () => {
   });
 });
 
-test("宣告了事件的路由只能回傳它的 respond()", async () => {
+test("a route that declares events can return only their respond()", async () => {
   const silent = { info() {}, warn() {}, error() {} };
   const Others = events({ left: Person });
   const statusOf = async (route: unknown) =>
     (await createApp([route as never], { logger: silent }).fetch(new Request("http://localhost/")))
       .status;
-  const responses = { 200: People, 204: "已經結束" };
+  const responses = { 200: People, 204: "Already over" };
   const declare = () => get("/", { responses });
 
   expect(await statusOf(declare().handle((c) => People.respond(c, async function* () {})))).toBe(
@@ -213,5 +213,5 @@ test("宣告了事件的路由只能回傳它的 respond()", async () => {
         People.respond(c, async function* () {}),
       ),
     ]),
-  ).toThrow("只能宣告在 200");
+  ).toThrow("only for 200");
 });

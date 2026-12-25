@@ -9,7 +9,7 @@ const never = () => new Promise<Response>(() => {});
 const post = (app: ReturnType<typeof createApp>, path: string, size: number) =>
   app.fetch(new Request(`http://localhost${path}`, { method: "POST", body: "a".repeat(size) }));
 
-test("body 預設上限 1 MiB，路由可以放寬", async () => {
+test("the body limit is 1 MiB by default, and a route can raise it", async () => {
   const app = createApp([
     declarePost("/").handle((c) => read(c.request)),
     declarePost("/upload", { maxBodyBytes: 2 * 1024 * 1024 }).handle((c) => read(c.request)),
@@ -19,7 +19,7 @@ test("body 預設上限 1 MiB，路由可以放寬", async () => {
   expect((await post(app, "/upload", 2 * 1024 * 1024)).status).toBe(200);
 });
 
-test("handler 自己讀串流一樣受限", async () => {
+test("a handler that reads the stream itself has the same limit", async () => {
   const app = createApp([declarePost("/").handle((c) => read(c.request))], { maxBodyBytes: 8 });
   const stream = new ReadableStream({
     start(controller) {
@@ -31,7 +31,7 @@ test("handler 自己讀串流一樣受限", async () => {
   expect((await app.fetch(request)).status).toBe(413);
 });
 
-test("逾時回 503、中止 signal，請求 log 記到 503", async () => {
+test("a timeout returns a 503, aborts the signal, and is logged as 503", async () => {
   const statuses: unknown[] = [];
   let received: AbortSignal | undefined;
   const logger: Logger = {
@@ -59,7 +59,7 @@ test("逾時回 503、中止 signal，請求 log 記到 503", async () => {
   expect(statuses).toEqual([503]);
 });
 
-test("wrap 卡住也會在時限內回應，之後不再執行 handler", async () => {
+test("a stuck wrap still gets a response in time, and the handler doesn't run afterwards", async () => {
   let handled = false;
   const gate = Promise.withResolvers<void>();
   const slowWrap = wrap(async (_c, next) => {
@@ -83,7 +83,7 @@ test("wrap 卡住也會在時限內回應，之後不再執行 handler", async (
   expect(handled).toBe(false);
 });
 
-test("路由可以用自己的時限", async () => {
+test("a route can have its own time limit", async () => {
   const slow = async () => {
     await Bun.sleep(40);
     return new Response("done");
@@ -96,7 +96,7 @@ test("路由可以用自己的時限", async () => {
   expect((await app.fetch(new Request("http://localhost/short"))).status).toBe(503);
 });
 
-test("不合理的限制在建立時丟出錯誤", () => {
+test("invalid limits throw at creation", () => {
   for (const timeoutMs of [0, -1, Number.NaN, 2 ** 31]) {
     expect(() => createApp([], { timeoutMs })).toThrow(RangeError);
   }
@@ -105,7 +105,7 @@ test("不合理的限制在建立時丟出錯誤", () => {
   );
 });
 
-test("回應帶 nosniff，handler 可以覆寫", async () => {
+test("responses have nosniff, and a handler can override it", async () => {
   const app = createApp([
     get("/").handle(() => new Response("x")),
     get("/own").handle(() => new Response("x", { headers: { "x-content-type-options": "" } })),

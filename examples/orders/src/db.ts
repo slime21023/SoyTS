@@ -92,7 +92,7 @@ export function memoryDatabase(users: readonly User[]): Database {
             const currentStatus = orders.get(id)?.status;
             if (currentStatus === "open") continue;
             throw new HttpError(409, {
-              detail: "訂單狀態已經改變",
+              detail: "The status of the order has changed",
               extensions: { currentStatus },
             });
           }

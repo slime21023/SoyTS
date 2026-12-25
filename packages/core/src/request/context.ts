@@ -59,9 +59,9 @@ type Allowed<C, H> = H extends { around(c: infer Needs, next: never): unknown }
       ? H extends Guard<C>
         ? [Extract<keyof Adds<H>, Reserved>] extends [never]
           ? H
-          : "步驟不可覆蓋框架提供的欄位"
+          : "A step can't replace fields that the framework provides"
         : Explain<C, H>
-      : "要拒絕請求請丟出 HttpError，不要回傳 Response"
+      : "To reject a request, throw an HttpError instead of returning a Response"
     : Guard<C>;
 
 /**
@@ -73,8 +73,8 @@ type Explain<C, H> = H extends (c: infer Need) => unknown
       ? C extends { params: infer Q }
         ? [Exclude<keyof P, keyof Q>] extends [never]
           ? Guard<C>
-          : `這條路徑沒有參數 :${Extract<Exclude<keyof P, keyof Q>, string>}`
+          : `The path has no parameter :${Extract<Exclude<keyof P, keyof Q>, string>}`
         : Guard<C>
       : Guard<C>
-    : `前面的步驟沒有提供 c.${Extract<Exclude<keyof Need, keyof C>, string>}，檢查步驟的順序`
+    : `No earlier step provides c.${Extract<Exclude<keyof Need, keyof C>, string>}. Check the order of the steps`
   : Guard<C>;

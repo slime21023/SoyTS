@@ -5,9 +5,9 @@ import { memoryCounter } from "./visits.ts";
 
 // Every replica would send the report, so configuration can turn it off.
 const dailyReport = (logger: Logger): Job => ({
-  name: "每日報表",
+  name: "daily-report",
   cron: "0 0 * * *",
-  run: async () => logger.info("送出每日報表"),
+  run: async () => logger.info("Daily report sent"),
 });
 
 export const basicService = (async ({ env, logger }) => {

@@ -9,7 +9,7 @@ const executable = join(
   process.platform === "win32" ? "basic.exe" : "basic",
 );
 
-test("編譯出的執行檔可以回應請求", async () => {
+test("the executable answers requests", async () => {
   const child = Bun.spawn([executable], { env: { ...process.env, PORT: "0" }, stdout: "pipe" });
   try {
     const { value } = await child.stdout.getReader().read();
@@ -26,7 +26,7 @@ test("編譯出的執行檔可以回應請求", async () => {
   }
 });
 
-test("設定錯誤時啟動失敗，輸出欄位名稱但不含內容", async () => {
+test("invalid configuration stops startup and prints the field names without values", async () => {
   const child = Bun.spawn([executable], {
     env: { ...process.env, PORT: "s3cret-value" },
     stdout: "pipe",
@@ -41,7 +41,7 @@ test("設定錯誤時啟動失敗，輸出欄位名稱但不含內容", async ()
 
 // On Windows, a parent process can't send these signals.
 test.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM"] as const)(
-  "收到 %s 後正常關閉",
+  "shuts down cleanly after %s",
   async (signal) => {
     const child = Bun.spawn([executable], { env: { ...process.env, PORT: "0" }, stdout: "pipe" });
     // The first line of output means that the service is up. The signal handlers must be registered
