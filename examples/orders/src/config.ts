@@ -10,6 +10,13 @@ export const ConfigSchema = v.object({
   ),
   /** 範例帶有固定的示範帳號，預設只接受本機連線。 */
   HOST: v.optional(v.string(), "127.0.0.1"),
+  /** 前面有幾層自己的代理。0 代表直接對外，不採用 X-Forwarded-*。 */
+  PROXY_HOPS: v.pipe(
+    v.optional(v.string(), "0"),
+    v.regex(/^\d+$/),
+    v.transform(Number),
+    v.integer(),
+  ),
   /** 可以從瀏覽器呼叫的網站，用逗號分隔，例如 https://app.example.com。 */
   CORS_ORIGINS: v.pipe(
     v.optional(v.string(), ""),

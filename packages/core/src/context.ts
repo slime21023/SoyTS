@@ -9,7 +9,7 @@ export interface Base {
   /** 比對到的路由樣式，例如 `/users/:id`。統計時用它，不要用路徑。 */
   route: string | undefined;
   requestId: string;
-  /** 直接連線到伺服器的位址，adapter 沒有提供時是 undefined。 */
+  /** 直接連線的位址，用了 behindProxy 就是代理轉送的位址。adapter 沒有提供時是 undefined。 */
   clientAddress: string | undefined;
 }
 
