@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { echo } from "./echo.ts";
 
 test("同一份 app 在 Node.js 上執行", async () => {
   const child = Bun.spawn(["node", join(import.meta.dir, "..", "src", "main.node.ts")], {
@@ -13,6 +14,7 @@ test("同一份 app 在 Node.js 上執行", async () => {
 
     const greeting = await fetch(new URL("/hello/soy", url));
     expect(await greeting.text()).toBe("hello, soy (1)");
+    expect(await echo(url, "hi")).toBe("hi");
 
     // Windows 無法從外部送 SIGTERM。
     if (process.platform !== "win32") {

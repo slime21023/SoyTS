@@ -14,7 +14,7 @@ import {
 import type { Logger } from "./logger.ts";
 import { type AnyStep, type Chain, run } from "./pipeline.ts";
 import { filterReply } from "./reply.ts";
-import { getRequestId } from "./request-id.ts";
+import { getRequestId, requestIdHeader } from "./request-id.ts";
 import { withDefaultHeaders } from "./response-headers.ts";
 import { type AuditedRoute, audit, auditScopes, type Zone } from "./router/audit.ts";
 import { checkMethod, dispatch } from "./router/dispatch.ts";
@@ -25,6 +25,7 @@ import { buildTries } from "./router/trie.ts";
 import type { Group, Item, Items, RequestSchemas, Route, RouteOptions } from "./routes.ts";
 import { type SecuritySchemes, securityOf } from "./security.ts";
 import { getShutdownSignal, setConnection } from "./shutdown.ts";
+import { getUpgrade, openSocket, SocketResponse } from "./socket.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
@@ -224,6 +225,16 @@ export function createApp(
         // wrap 自己卡住時由這一層回應。
         response = await until(() => run(chain, c), deadline, { yieldFirst: true });
         failure = chain.failure;
+        if (response instanceof SocketResponse) {
+          const upgrade = getUpgrade(original);
+          if (!upgrade) throw new HttpError(501, { detail: "這個平台還不支援 WebSocket" });
+          const { requestId } = c;
+          const session = { ...response.session, signal, abort, shutdown, logger, requestId };
+          return upgrade({
+            headers: new Headers({ [requestIdHeader]: requestId }),
+            open: (transport) => openSocket(transport, session),
+          });
+        }
         response = withDefaultHeaders(request, response);
       } catch (error) {
         response = withDefaultHeaders(request, toProblemResponse(error));

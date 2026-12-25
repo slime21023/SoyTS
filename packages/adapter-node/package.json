@@ -19,11 +19,13 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@soyts/core": "workspace:*"
+    "@soyts/core": "workspace:*",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",
-    "@soyts/conformance": "workspace:*"
+    "@soyts/conformance": "workspace:*",
+    "@types/ws": "^8.5.10"
   }
 }

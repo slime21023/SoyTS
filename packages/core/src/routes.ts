@@ -1,8 +1,16 @@
 import type { Base, Checked, Context } from "./context.ts";
+import { assertOrigin } from "./cors.ts";
 import type { Limits } from "./limits.ts";
 import type { AnyStep, Reserved, Wrap } from "./pipeline.ts";
 import type { Responses, Result } from "./reply.ts";
 import type { Params } from "./router/pattern.ts";
+import {
+  assertSocketLimits,
+  checkHandshake,
+  type Socket,
+  type SocketLimits,
+  SocketResponse,
+} from "./socket.ts";
 import type { InferOutput, StandardSchemaV1 } from "./standard-schema.ts";
 import { body, form, pathParams, query, stream } from "./validation.ts";
 
@@ -124,7 +132,33 @@ type Verb<C> = <const P extends string, const R extends Responses = Record<never
   options?: RouteOptions & { responses?: R },
 ) => RouteBuilder<C & { params: Params<P> }, C, P, R>;
 
+export interface SocketOptions extends SocketLimits, Pick<RouteOptions, "bypasses"> {
+  /** 步驟要在這段時間內完成。不限制連線的時間。 */
+  timeoutMs?: number;
+}
+
+/** 還沒寫完的 WebSocket 路由。步驟在建立連線之前執行，丟出錯誤就不會連線。 */
+export interface SocketBuilder<C, Needs, P extends string> {
+  /** 決定能不能連線，或提供資料給後面。 */
+  use<A>(guard: ((c: C) => A) & Valid<A>): SocketBuilder<C & Learned<A>, Needs, P>;
+  /** 驗證 query string，加進 c.query。 */
+  query<S extends StandardSchemaV1>(
+    schema: S,
+  ): SocketBuilder<C & { query: InferOutput<S> }, Needs, P>;
+  /** 驗證路徑參數，加進 c.pathParams。 */
+  pathParams<S extends StandardSchemaV1>(
+    schema: S,
+  ): SocketBuilder<C & { pathParams: InferOutput<S> }, Needs, P>;
+  /** 建立連線後執行，結束時關閉連線。連線中斷或服務關閉時 c.signal 會中止。 */
+  handle(handler: (c: C & { socket: Socket }) => void | Promise<void>): Route<Needs, P>;
+}
+
 export interface Routes<C> {
+  /** WebSocket 路由。不列入 OpenAPI 文件。 */
+  socket<const P extends string>(
+    path: P,
+    options?: SocketOptions,
+  ): SocketBuilder<C & { params: Params<P> }, C, P>;
   get: Verb<C>;
   post: Verb<C>;
   put: Verb<C>;
@@ -177,7 +211,34 @@ const on =
   (path: string, options: RouteOptions = {}) =>
     builder({ kind: "route", method, path, steps: [], options, schemas: {} });
 
+function socket(
+  path: string,
+  { origins = [], maxMessageBytes = 1024 * 1024, ...options }: SocketOptions = {},
+): SocketBuilder<object, never, string> {
+  if (origins !== "*") {
+    if (!Array.isArray(origins)) throw new TypeError('socket 的 origins 要是陣列或 "*"');
+    for (const origin of origins) assertOrigin(origin, "socket");
+  }
+  assertSocketLimits({ maxMessageBytes });
+  const wrapped = (route: RouteBuilder<object, never, string>) =>
+    ({
+      use: (step: never) => wrapped(route.use(step)),
+      query: (schema: StandardSchemaV1) => wrapped(route.query(schema)),
+      pathParams: (schema: StandardSchemaV1) => wrapped(route.pathParams(schema)),
+      handle: (handler: (c: object) => unknown) =>
+        route.handle((c) => {
+          checkHandshake((c as Base).request, origins);
+          return new SocketResponse({
+            handler: (connection) => handler({ ...c, socket: connection }),
+            maxMessageBytes,
+          });
+        }),
+    }) as unknown as SocketBuilder<object, never, string>;
+  return wrapped(on("GET")(path, { ...options, hidden: true }));
+}
+
 const declarations = {
+  socket,
   get: on("GET"),
   post: on("POST"),
   put: on("PUT"),

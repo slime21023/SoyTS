@@ -1,0 +1,328 @@
+import { expect, test } from "bun:test";
+import {
+  type Base,
+  type Context,
+  createApp,
+  GuardBypassError,
+  HttpError,
+  requestLog,
+  routes,
+  type Socket,
+  type StandardSchemaV1,
+  setShutdownSignal,
+  setUpgrade,
+  type Transport,
+  validate,
+  wrap,
+} from "../src/index.ts";
+import { openapi } from "../src/openapi.ts";
+import { connect, send } from "../src/testing.ts";
+
+const { get, socket, group } = routes();
+const requireUser = (_c: { request: Request }) => ({ user: { id: "u1" } });
+type SignedIn = Context<Base, [typeof requireUser]>;
+
+/** 收集 log 的 logger。 */
+function recorder() {
+  const errors: string[] = [];
+  const logger = { info() {}, warn() {}, error: (message: string) => void errors.push(message) };
+  return { errors, options: { logger } };
+}
+const echo = socket("/").handle(async (c) => {
+  for await (const message of c.socket) await c.socket.send(message);
+});
+const statusOf = (work: Promise<unknown>) =>
+  work.then(
+    () => 101,
+    (error) => (error.cause as Response).status,
+  );
+
+test("handler 拿得到 guard 的資料與參數，依序收送訊息", async () => {
+  const room = routes<SignedIn>()
+    .socket("/rooms/:id")
+    .handle(async (c) => {
+      await c.socket.send(`${c.user.id} ${c.params.id}`);
+      for await (const message of c.socket) await c.socket.send(message);
+    });
+  const client = await connect(room, { given: { user: { id: "ann" } }, params: { id: "7" } });
+  client.send("a");
+  client.send(new Uint8Array([1, 2]));
+  expect(await client.receive()).toBe("ann 7");
+  expect(await client.receive()).toBe("a");
+  expect(await client.receive()).toEqual(new Uint8Array([1, 2]));
+  client.close();
+  expect(await client.receive()).toBeUndefined();
+});
+
+test("handler 結束或呼叫 close 時關閉連線", async () => {
+  expect(await (await connect(socket("/").handle(() => {}))).closed).toBe(1000);
+  const custom = socket("/").handle((c) => c.socket.close(4001, "bye"));
+  expect(await (await connect(custom)).closed).toBe(4001);
+});
+
+test("不合法的關閉代碼與原因丟出錯誤", async () => {
+  const errors: unknown[] = [];
+  const route = socket("/").handle((c) => {
+    for (const args of [
+      [1001, ""],
+      [1005, ""],
+      [5000, ""],
+      [1000, "字".repeat(42)],
+    ] as const) {
+      try {
+        c.socket.close(args[0], args[1]);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  });
+  await (await connect(route)).closed;
+  expect(errors.map((error) => error instanceof RangeError)).toEqual([true, true, true, true]);
+});
+
+test("handler 出錯寫 log 並以 1011 關閉，訊息不合格以 1008 關閉且不寫 log", async () => {
+  const never: StandardSchemaV1<string> = {
+    "~standard": { version: 1, vendor: "test", validate: () => ({ issues: [{ message: "bad" }] }) },
+  };
+  const cases = [
+    [new Error("boom"), 1011, 1],
+    [new HttpError(500), 1011, 1],
+    [new HttpError(403), 1008, 0],
+    [undefined, 1008, 0],
+  ] as const;
+  for (const [error, code, logged] of cases) {
+    const { errors, options } = recorder();
+    const route = socket("/").handle(async () => {
+      if (error) throw error;
+      await validate(never, "x");
+    });
+    expect(await (await connect(route, {}, options)).closed).toBe(code);
+    expect(errors).toHaveLength(logged);
+  }
+});
+
+test("用戶端離線時迴圈結束、c.signal 中止，造成的失敗不寫 log", async () => {
+  const { errors, options } = recorder();
+  const finished = Promise.withResolvers<boolean>();
+  const route = socket("/").handle(async (c) => {
+    for await (const _ of c.socket);
+    finished.resolve(c.signal.aborted);
+    // 連線結束後送出不會丟錯誤。
+    await c.socket.send("late");
+    c.signal.throwIfAborted();
+  });
+  const client = await connect(route, {}, options);
+  client.close();
+  expect(await finished.promise).toBe(true);
+  await Bun.sleep(5);
+  expect(errors).toEqual([]);
+});
+
+test("不停傳送的 handler 不會卡住程序", async () => {
+  let sent = 0;
+  const route = socket("/").handle(async (c) => {
+    while (sent < 20) {
+      await c.socket.send("x");
+      if (c.signal.aborted) sent++;
+    }
+  });
+  const client = await connect(route);
+  await client.receive();
+  // 迴圈若不讓出事件迴圈，這個計時器永遠不會觸發。
+  setTimeout(() => client.close(), 1);
+  await client.closed;
+  await Bun.sleep(50);
+  expect(sent).toBe(20);
+}, 5000);
+
+test("訊息以位元組計算大小，超過上限以 1009 關閉", async () => {
+  const route = socket("/", { maxMessageBytes: 9 }).handle(async (c) => {
+    for await (const message of c.socket) await c.socket.send(message);
+  });
+  for (const [message, ok] of [
+    ["123456789", true],
+    ["字字字", true],
+    ["字字字1", false],
+    ["1234567890", false],
+    [new Uint8Array(9), true],
+    [new Uint8Array(10), false],
+  ] as const) {
+    const client = await connect(route);
+    client.send(message);
+    if (ok) expect(await client.receive()).toEqual(message);
+    else expect(await client.closed).toBe(1009);
+  }
+});
+
+const handshake = {
+  upgrade: "websocket",
+  "sec-websocket-version": "13",
+  "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+};
+
+test("來不及處理時暫停接收，處理完再繼續；不能暫停的平台關閉連線", async () => {
+  for (const canPause of [true, false]) {
+    const calls: string[] = [];
+    const proceed = Promise.withResolvers<void>();
+    const received: number[] = [];
+    const app = createApp([
+      socket("/", { maxMessageBytes: 10 }).handle(async (c) => {
+        await proceed.promise;
+        for await (const message of c.socket) received.push(message.length);
+      }),
+    ]);
+    const request = new Request("http://localhost/", { headers: handshake });
+    let deliver = (_message: string) => {};
+    setUpgrade(request, (accept) => {
+      const transport: Transport = {
+        send: () => undefined,
+        close: (code) => void calls.push(`close ${code}`),
+        ...(canPause && {
+          pause: () => void calls.push("pause"),
+          resume: () => void calls.push("resume"),
+        }),
+      };
+      deliver = accept.open(transport).message;
+      return new Response(null);
+    });
+    await app.fetch(request);
+    for (let i = 0; i < 5; i++) deliver("123456789");
+    expect(calls).toEqual([canPause ? "pause" : "close 1008"]);
+    proceed.resolve();
+    await Bun.sleep(5);
+    if (!canPause) continue;
+    expect(calls).toEqual(["pause", "resume"]);
+    expect(received).toEqual([9, 9, 9, 9, 9]);
+  }
+});
+
+test("步驟拒絕時不連線，wrap 看到的狀態碼是 101", async () => {
+  const seen: number[] = [];
+  const record = wrap(async (_c, next) => {
+    const response = await next();
+    seen.push(response.status);
+    return response;
+  });
+  const denied = socket("/")
+    .use(() => {
+      throw new HttpError(401);
+    })
+    .handle(() => {});
+  expect(await statusOf(connect(denied))).toBe(401);
+
+  const app = createApp([
+    group("/", [record, requestLog({ logger: recorder().options.logger })], [echo]),
+  ]);
+  const request = new Request("http://localhost/", { headers: handshake });
+  let requestId: string | null = null;
+  setUpgrade(request, ({ headers }) => {
+    requestId = headers.get("x-request-id");
+    return new Response("upgraded");
+  });
+  expect(await (await app.fetch(request)).text()).toBe("upgraded");
+  expect(seen).toEqual([101]);
+  expect(requestId).toBeTruthy();
+});
+
+test("握手不合法時拒絕", async () => {
+  const plain = await send(echo);
+  expect([plain.status, plain.headers.get("upgrade")]).toEqual([426, "websocket"]);
+  const old = await send(echo, { headers: { ...handshake, "sec-websocket-version": "8" } });
+  expect([old.status, old.headers.get("sec-websocket-version")]).toEqual([426, "13"]);
+  const key = await send(echo, { headers: { ...handshake, "sec-websocket-key": "x" } });
+  expect(key.status).toBe(400);
+  // 沒有 adapter 支援時不會假裝成功。
+  const { options } = recorder();
+  expect((await send(echo, { headers: handshake }, options)).status).toBe(501);
+});
+
+test("只接受同一個主機與列出的網站", async () => {
+  const from = (origin: string, origins?: "*" | string[]) =>
+    statusOf(
+      connect(
+        socket("/", origins ? { origins } : {}).handle(() => {}),
+        { headers: { origin } },
+      ),
+    );
+  expect(await from("http://localhost")).toBe(101);
+  // TLS 代理後面的服務看到的是 http。
+  expect(await from("https://localhost")).toBe(101);
+  expect(await from("http://localhost:8080")).toBe(403);
+  expect(await from("https://evil.test")).toBe(403);
+  expect(await from("null")).toBe(403);
+  expect(await from("https://app.test", ["https://app.test"])).toBe(101);
+  expect(await from("https://evil.test", ["https://app.test"])).toBe(403);
+  expect(await from("null", "*")).toBe(101);
+  expect(() => socket("/", { origins: ["app.test"] })).toThrow("socket 的來源");
+  expect(() => socket("/", { origins: "https://a.test" as never })).toThrow("要是陣列");
+  expect(() => socket("/", { maxMessageBytes: 2 ** 25 })).toThrow(RangeError);
+});
+
+test("服務關閉時迴圈結束，handler 收尾後以 1001 關閉", async () => {
+  const shutdown = new AbortController();
+  const closed = Promise.withResolvers<[number, string[]]>();
+  const steps: string[] = [];
+  const app = createApp([
+    socket("/").handle(async (c) => {
+      for await (const _ of c.socket);
+      steps.push(`aborted ${c.signal.aborted}`);
+      await c.socket.send("bye");
+    }),
+  ]);
+  const request = new Request("http://localhost/", { headers: handshake });
+  setShutdownSignal(request, shutdown.signal);
+  setUpgrade(request, (accept) => {
+    accept.open({
+      send: (message) => void steps.push(String(message)) as undefined,
+      close: (code) => closed.resolve([code, steps]),
+    });
+    return new Response(null);
+  });
+  await app.fetch(request);
+  await Bun.sleep(1);
+  shutdown.abort();
+  expect(await closed.promise).toEqual([1001, ["aborted true", "bye"]]);
+});
+
+test("timeoutMs 只限制握手，不限制連線的時間", async () => {
+  const route = socket("/", { timeoutMs: 20 }).handle(async (c) => {
+    for await (const message of c.socket) await c.socket.send(message);
+  });
+  const client = await connect(route);
+  await Bun.sleep(50);
+  client.send("still here");
+  expect(await client.receive()).toBe("still here");
+  client.close();
+
+  const slow = socket("/", { timeoutMs: 10 })
+    .use(() => new Promise<void>(() => {}))
+    .handle(() => {});
+  expect(await statusOf(connect(slow, {}, recorder().options))).toBe(503);
+});
+
+test("和一般路由一起稽核與檢查衝突，不列入文件", () => {
+  const guard = () => {};
+  expect(() =>
+    createApp([group("/admin", [guard], []), socket("/:any/live").handle(() => {})]),
+  ).toThrow(GuardBypassError);
+  expect(() => createApp([get("/").handle(() => new Response()), echo])).toThrow();
+  const document = openapi(createApp([echo]), { info: { title: "t", version: "1" } });
+  expect(document.paths).toEqual({});
+});
+
+test("型別檢查：外層要提供 guard 的資料，socket 沒有 body 與 wrap", () => {
+  const { socket: signedIn } = routes<SignedIn>();
+  const route = signedIn("/x").handle((c) => c.socket.send(c.user.id));
+  // @ts-expect-error 外層沒有提供 user
+  createApp([route]);
+  createApp([group("/", [requireUser], [route])]);
+  // @ts-expect-error 沒有 given
+  void (() => connect(route));
+  // @ts-expect-error WebSocket 沒有 body
+  expect(socket("/").body).toBeUndefined();
+  // @ts-expect-error wrap 包不住整條連線
+  expect(socket("/").wrap).toBeUndefined();
+  // handler 只是函式，可以用假的連線直接呼叫。
+  const fake: Pick<Socket, "send"> = { send: async () => {} };
+  expect(fake.send("x")).resolves.toBeUndefined();
+});

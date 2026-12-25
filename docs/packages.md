@@ -6,7 +6,7 @@
 | --------------------- | ----------------------------------------- | ---------------- | -------------------------- |
 | `@soyts/core`         | 路由、組裝、生命週期，以及框架的 interface | 只有 Web API     | 無（外部只相依 `croner`）         |
 | `@soyts/adapter-bun`  | 在 Bun 上啟動 app                         | Web API、Bun     | `core`                     |
-| `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`                     |
+| `@soyts/adapter-node` | 在 Node.js 上啟動 app                     | Web API、Node.js | `core`（外部只相依 `ws`）  |
 | `@soyts/otel`         | 用 OpenTelemetry 記錄 trace 與指標        | 只有 Web API     | `core`（外部只相依 `@opentelemetry/api`） |
 | `@soyts/swagger-ui`   | 顯示 OpenAPI 文件的網頁                   | 只有 Web API     | 無（Swagger UI 內嵌在套件裡）             |
 | `@soyts/conformance`  | adapter 都要通過的行為測試，不發佈        | Web API、Node.js | `core`                     |
@@ -162,6 +162,7 @@ get(docs.pagePath, { hidden: true }).handle(swaggerUi(docs.document));
 - 還沒送完的回應不能因為閒置而斷線。`stop` 的 `signal` 中止時，切斷剩下的連線並結束。
 - 不自己限制 body 大小，那由 app 的 `maxBodyBytes` 控制。
 - 用 `setShutdownSignal` 提供開始關閉的通知，在 `stop` 被呼叫時中止，SSE 才會立刻結束。
+- 帶有 `Upgrade: websocket` 的請求用 `setUpgrade` 提供升級的方法，連線實作 `Transport`。單則訊息至少接受 `maxSocketBytes`，並自己偵測已經斷線的用戶端。
 - 用 `setClientAddress` 提供直接連線的位址，不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
 - app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。

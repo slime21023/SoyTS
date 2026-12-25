@@ -2,22 +2,27 @@ import {
   createServer as createHttpServer,
   type Server as HttpServer,
   type IncomingMessage,
-  type ServerResponse,
+  ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
-import { Readable } from "node:stream";
+import type { AddressInfo, Socket as NetSocket } from "node:net";
+import { type Duplex, Readable } from "node:stream";
 import {
+  type Accept,
   type App,
   type DefineService,
   HttpError,
+  maxSocketBytes,
   type RunOptions,
   type ServeOptions,
   type Server,
   setClientAddress,
   setShutdownSignal,
+  setUpgrade,
   toProblemResponse,
+  type Upgrade,
 } from "@soyts/core";
 import { type Host, runOn } from "@soyts/core/host";
+import { type WebSocket, WebSocketServer } from "ws";
 
 // 主機名稱或 [IPv6]，可以帶 port。其他字元可能改變組出來的網址路徑。
 const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
@@ -118,6 +123,53 @@ function serverUrl(hostname: string | undefined, port: number): URL {
   return new URL(`http://${host}:${port}/`);
 }
 
+/** 每隔這麼久送一次 ping。上一次沒有回覆就當成已經斷線。 */
+const pingMs = 15_000;
+// 沒送出的資料少於這個大小時，不必等用戶端收下。
+const highWaterMark = 64 * 1024;
+
+function serveSocket(ws: WebSocket, accept: Accept): void {
+  const receiver = accept.open({
+    send(message) {
+      // 用戶端一直不收，資料會不斷堆在記憶體裡。
+      if (ws.bufferedAmount > maxSocketBytes) {
+        ws.terminate();
+        return undefined;
+      }
+      return new Promise((resolve) => {
+        // 連線中斷時也會呼叫。原因由 close 事件處理。
+        ws.send(message, () => resolve());
+        if (ws.bufferedAmount < highWaterMark) resolve();
+      });
+    },
+    close: (code, reason) => ws.close(code, reason),
+    pause: () => ws.pause(),
+    resume: () => ws.resume(),
+  });
+  let alive = true;
+  const timer = setInterval(() => {
+    // 暫停接收時讀不到回覆，不能當成斷線。
+    if (!alive && !ws.isPaused) return ws.terminate();
+    alive = false;
+    ws.ping();
+  }, pingMs);
+  ws.on("pong", () => {
+    alive = true;
+  });
+  ws.on("message", (data: Buffer, isBinary) => {
+    alive = true;
+    receiver.message(
+      isBinary ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data.toString(),
+    );
+  });
+  // 之後一定會有 close 事件。
+  ws.on("error", () => {});
+  ws.on("close", () => {
+    clearInterval(timer);
+    receiver.closed();
+  });
+}
+
 // Request 不接受這些方法。
 const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
 
@@ -130,7 +182,11 @@ export function createServer(app: App, options: ServeOptions): Server {
   let active: { server: HttpServer; url: URL } | undefined;
 
   /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
-  async function respond(incoming: IncomingMessage, signal: AbortSignal): Promise<Response> {
+  async function respond(
+    incoming: IncomingMessage,
+    signal: AbortSignal,
+    upgrade?: Upgrade,
+  ): Promise<Response> {
     if (unsupportedMethods.has(incoming.method ?? "")) return toProblemResponse(new HttpError(501));
     const url = requestUrl(incoming);
     if (url === undefined) return toProblemResponse(new HttpError(400));
@@ -139,6 +195,7 @@ export function createServer(app: App, options: ServeOptions): Server {
     const address = incoming.socket.remoteAddress;
     if (address !== undefined) setClientAddress(request, address);
     setShutdownSignal(request, closing.signal);
+    if (upgrade) setUpgrade(request, upgrade);
     try {
       return await app.fetch(request);
     } catch (error) {
@@ -165,6 +222,43 @@ export function createServer(app: App, options: ServeOptions): Server {
     }
   }
 
+  const sockets = new Set<Duplex>();
+  const wss = new WebSocketServer({ noServer: true, maxPayload: maxSocketBytes });
+
+  async function handleUpgrade(incoming: IncomingMessage, socket: Duplex, head: Buffer) {
+    // 升級後的連線不歸 HttpServer 管，關閉時要自己處理。
+    sockets.add(socket);
+    const disconnected = new AbortController();
+    socket.once("close", () => {
+      sockets.delete(socket);
+      disconnected.abort();
+    });
+    const ignore = () => {};
+    socket.on("error", ignore);
+
+    let upgraded = false;
+    const response = await respond(incoming, disconnected.signal, (accept) => {
+      const addHeaders = (lines: string[]) => {
+        for (const [name, value] of accept.headers) lines.push(`${name}: ${value}`);
+      };
+      wss.once("headers", addHeaders);
+      wss.handleUpgrade(incoming, socket, head, (ws) => {
+        upgraded = true;
+        serveSocket(ws, accept);
+      });
+      wss.off("headers", addHeaders);
+      if (!upgraded) throw new HttpError(400, { detail: "WebSocket 握手失敗" });
+      return new Response(null);
+    });
+    if (upgraded || socket.destroyed) return;
+    // 拒絕連線，照一般的 HTTP 回應。
+    const outgoing = new ServerResponse(incoming);
+    outgoing.shouldKeepAlive = false;
+    outgoing.assignSocket(socket as NetSocket);
+    outgoing.once("finish", () => socket.end());
+    await send(response, outgoing).catch(() => socket.destroy());
+  }
+
   return {
     get url() {
       if (!active) throw new Error("服務尚未啟動");
@@ -173,7 +267,16 @@ export function createServer(app: App, options: ServeOptions): Server {
     async start() {
       if (active) throw new Error("服務已經啟動");
       closing = new AbortController();
-      const server = createHttpServer(handle);
+      const server = createHttpServer(
+        {
+          // 其他協定的升級要求（例如 h2c）當成一般請求。
+          shouldUpgradeCallback: ({ headers }) => headers.upgrade?.toLowerCase() === "websocket",
+        },
+        handle,
+      );
+      server.on("upgrade", (incoming, socket, head) => {
+        void handleUpgrade(incoming, socket, head);
+      });
       await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
         server.listen(
@@ -195,9 +298,17 @@ export function createServer(app: App, options: ServeOptions): Server {
       // close() 只清掉呼叫當下閒置的連線。之後才處理完的要持續清，
       // 否則得等 keep-alive 逾時。
       const sweep = setInterval(() => server.closeIdleConnections(), 50);
-      const force = () => server.closeAllConnections();
-      const stopped = new Promise<void>((resolve, reject) => {
+      const force = () => {
+        server.closeAllConnections();
+        for (const socket of sockets) socket.destroy();
+      };
+      const closed = new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
+      });
+      const stopped = closed.then(async () => {
+        await Promise.all(
+          [...sockets].map((socket) => new Promise((resolve) => socket.once("close", resolve))),
+        );
       });
       closing.abort();
       if (signal?.aborted) force();

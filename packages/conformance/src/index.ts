@@ -19,6 +19,7 @@ import {
 } from "@soyts/core";
 import { runOn } from "@soyts/core/host";
 import { fuzzCases } from "./fuzz.ts";
+import { socketCases } from "./socket.ts";
 
 export type CreateServer = (app: App, options: ServeOptions) => Server;
 
@@ -154,6 +155,7 @@ function partial(server: Server, text: string, hangUp: boolean): Promise<string>
 }
 
 export const cases: readonly Case[] = [
+  ...socketCases,
   ...fuzzCases,
   {
     name: "body 中斷或寫壞時不記成伺服器錯誤",

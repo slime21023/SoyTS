@@ -1,12 +1,17 @@
 import {
+  type Accept,
   type App,
   type DefineService,
   HttpError,
+  isWebSocketRequest,
+  maxSocketBytes,
+  type Receiver,
   type RunOptions,
   type ServeOptions,
   type Server,
   setClientAddress,
   setShutdownSignal,
+  setUpgrade,
   toProblemResponse,
 } from "@soyts/core";
 import { type Host, runOn } from "@soyts/core/host";
@@ -48,6 +53,48 @@ const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
 // 連線閒置超過這個秒數就關閉。
 const idleSeconds = 10;
 
+/** WebSocket 安靜這麼久就斷線。Bun 會先送 ping，用戶端還在就會回覆。 */
+const socketIdleSeconds = 30;
+
+interface SocketData {
+  accept: Accept;
+  receiver?: Receiver;
+  /** 等緩衝區清空的 send()。 */
+  waiting: (() => void)[];
+}
+
+const release = ({ waiting }: SocketData) => {
+  for (const resolve of waiting.splice(0)) resolve();
+};
+
+const websocket: Bun.WebSocketHandler<SocketData> = {
+  idleTimeout: socketIdleSeconds,
+  // 每條路由更小的上限由 core 檢查。
+  maxPayloadLength: maxSocketBytes,
+  backpressureLimit: maxSocketBytes,
+  // 預設是默默丟掉訊息。
+  closeOnBackpressureLimit: true,
+  open(ws) {
+    ws.binaryType = "uint8array";
+    ws.data.receiver = ws.data.accept.open({
+      send(message) {
+        // -1 代表已經排進緩衝區，但用戶端來不及收。
+        if (ws.send(message) !== -1) return;
+        return new Promise((resolve) => void ws.data.waiting.push(resolve));
+      },
+      close: (code, reason) => ws.close(code, reason),
+      pause: () => ws.pause(),
+      resume: () => ws.resume(),
+    });
+  },
+  message: (ws, message) => ws.data.receiver?.message(message),
+  drain: (ws) => release(ws.data),
+  close(ws) {
+    ws.data.receiver?.closed();
+    release(ws.data);
+  },
+};
+
 /**
  * Bun 把安靜的串流也當成閒置。回應送完之前持續延長時限，
  * 送完後就不再延長，連線照常在閒置後關閉。
@@ -58,10 +105,10 @@ function createKeepAlive() {
   let timer: ReturnType<typeof setInterval> | undefined;
 
   /** 回應送完或連線關閉後，Bun 不再提供位址。 */
-  const isSending = (server: Bun.Server<undefined>, request: Request) =>
+  const isSending = (server: Bun.Server<SocketData>, request: Request) =>
     server.requestIP(request) !== null;
 
-  function extend(server: Bun.Server<undefined>) {
+  function extend(server: Bun.Server<SocketData>) {
     for (const request of sending) {
       if (isSending(server, request)) server.timeout(request, idleSeconds);
       else sending.delete(request);
@@ -72,7 +119,7 @@ function createKeepAlive() {
   }
 
   /** 開始送出回應時呼叫。 */
-  return (server: Bun.Server<undefined>, request: Request) => {
+  return (server: Bun.Server<SocketData>, request: Request) => {
     // 多數回應立刻送完，下一輪事件迴圈還在送的才需要追蹤。
     if (fresh.push(request) > 1) return;
     setImmediate(() => {
@@ -90,7 +137,7 @@ export function createServer(app: App, options: ServeOptions): Server {
   const { logger = console } = options;
   const keepAlive = createKeepAlive();
   let closing = new AbortController();
-  let server: Bun.Server<undefined> | undefined;
+  let server: Bun.Server<SocketData> | undefined;
 
   /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
   async function respond(request: Request): Promise<Response> {
@@ -113,7 +160,8 @@ export function createServer(app: App, options: ServeOptions): Server {
     async start() {
       if (server) throw new Error("服務已經啟動");
       closing = new AbortController();
-      server = Bun.serve({
+      server = Bun.serve<SocketData>({
+        websocket,
         port: options.port,
         ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
         idleTimeout: idleSeconds,
@@ -125,12 +173,26 @@ export function createServer(app: App, options: ServeOptions): Server {
           const address = self.requestIP(request)?.address;
           if (address !== undefined) setClientAddress(request, address);
           setShutdownSignal(request, closing.signal);
+          let upgraded = false;
+          if (isWebSocketRequest(request)) {
+            setUpgrade(request, (accept) => {
+              const { headers } = accept;
+              upgraded = self.upgrade(request, { headers, data: { accept, waiting: [] } });
+              if (!upgraded) throw new HttpError(400, { detail: "WebSocket 握手失敗" });
+              return new Response(null);
+            });
+          }
           try {
-            return closeIfBodyUnread(request, await respond(request));
+            const response = await respond(request);
+            // 已經升級，Bun 規定不可以再回傳 Response。
+            if (upgraded) return undefined as unknown as Response;
+            return closeIfBodyUnread(request, response);
           } finally {
             // 一定要改回來，否則回應完的閒置連線永遠不會關閉。
-            self.timeout(request, idleSeconds);
-            keepAlive(self, request);
+            if (!upgraded) {
+              self.timeout(request, idleSeconds);
+              keepAlive(self, request);
+            }
           }
         },
       });

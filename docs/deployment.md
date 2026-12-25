@@ -23,7 +23,7 @@ docker build -f examples/basic/Dockerfile -t soyts-example .
 
 這些是 `service.ts` 回傳的欄位。
 
-用 `events` 回應的 SSE 在開始關閉時立刻結束，用戶端會重新連線到其他副本。其他不會自己結束的串流會讓關閉等到 `shutdownTimeoutMs` 的四分之三（預設 6 秒），然後被切斷。
+WebSocket 在開始關閉時以 1001 結束，用 `events` 回應的 SSE 也立刻結束。`EventSource` 會自動重新連線到其他副本，WebSocket 要由前端自己重連。其他不會自己結束的串流會讓關閉等到 `shutdownTimeoutMs` 的四分之三（預設 6 秒），然後被切斷。
 
 **`shutdownDelayMs + shutdownTimeoutMs` 要比平台強制終止的期限短。** `docker stop` 預設 10 秒，Kubernetes 的 `terminationGracePeriodSeconds` 預設 30 秒。
 
@@ -55,6 +55,7 @@ app: behindProxy(createMyApp(deps), { hops: config.PROXY_HOPS }),
 - **`hops` 設得比實際多時，位址可能被偽造；設得比實際少時，會拿到代理的位址。** 部署後從外部送一個請求，確認 log 的 `clientAddress`。
 - 每個入口的代理層數要相同。項目不足或不是 IP 時，兩個 header 都不採用，例如平台直接呼叫的健康檢查。
 - 每層代理都要把來源加進 `X-Forwarded-For`，最外層要覆寫 `X-Forwarded-Proto`，內層要原樣傳遞。
+- WebSocket 的代理要轉送 `Upgrade` 和 `Connection` header，並保留 `Host`，否則同一個網站的網頁會被當成其他網站而拒絕。
 - 不讀 `X-Forwarded-Host` 和 `Forwarded`。讓代理保留原本的 `Host`，nginx 要加 `proxy_set_header Host $host;`。
 
 ## Cloudflare Workers
@@ -69,6 +70,7 @@ bunx wrangler deploy      # 部署到自己的帳號
 
 和容器不同的地方：
 
+- **還不支援 WebSocket，`socket` 路由回 501。**
 - **`parts` 的 `start` 和 `stop` 不會執行。** 要連線的元件改用平台的 binding，或在請求裡建立連線。
 - `Service` 的 `port`、`hostname` 和各種啟動、關閉期限都沒有作用。
 - 記憶體內的狀態隨時可能消失，不同請求也不一定看到同一份。範例的計數器只用來示範。
