@@ -6,21 +6,27 @@ import type { ServeOptions, Server } from "./server.ts";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
-/** 啟動一個服務需要的全部資料，是一般物件。 */
+/** Everything `run` needs to start a service. */
 export interface Service {
   app: App;
   port: number;
-  /** 監聽的位址。省略時接受所有介面的連線。 */
+  /** Address to listen on. Defaults to all interfaces. */
   hostname?: string | undefined;
-  /** 依啟動順序排列，關閉時反向。HTTP 服務和定時任務自動排在最後。 */
+  /**
+   * Started in order and stopped in reverse. The HTTP server and the jobs start after all parts
+   * and stop before them.
+   */
   parts?: readonly Lifecycle[];
-  /** 定時任務。開始服務後才排程，收到關閉訊號就不再觸發。 */
+  /** Scheduled once the server is up. No new runs start after a shutdown signal. */
   jobs?: readonly Job[];
-  /** 啟動期限，預設 30 秒。 */
+  /** Time allowed for startup. Defaults to 30 seconds. */
   startTimeoutMs?: number;
-  /** 收到訊號後先繼續服務這麼久，預設 0。 */
+  /** How long to keep serving after a shutdown signal. Defaults to 0. */
   shutdownDelayMs?: number;
-  /** 之後關閉元件的期限，預設 8 秒。用掉四分之三時中止還在跑的 job，並切斷還沒結束的連線。 */
+  /**
+   * Time allowed for stopping after `shutdownDelayMs`. Defaults to 8 seconds. When three quarters
+   * of it has passed, running jobs are aborted and open connections are cut.
+   */
   shutdownTimeoutMs?: number;
 }
 

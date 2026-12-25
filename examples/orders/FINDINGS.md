@@ -1,44 +1,39 @@
-# 用訂單服務檢驗 API 的發現
+# What the orders service showed about the API
 
-依影響大小排列。第 1 項和第 3 項已經在 `core` 修正，其他項目沒有修改 `core`。
-第 1 項的程式碼是改成鏈式宣告之前的寫法。
+The findings are in order of impact. The first and third have been fixed in `core`. The others didn't change `core`. The code in the first one predates chained route declarations.
 
-## 1. handler 另外宣告時，步驟裡直接呼叫工廠會編譯失敗（已修正）
+## 1. Calling a factory in the steps failed to compile with a separate handler (fixed)
 
 ```ts
-orders.post("/", [body(NewOrder), transaction], createOrder); // 失敗
-orders.post("/", [newOrder, transaction], createOrder);       // 通過（const newOrder = body(NewOrder)）
-orders.post("/", [body(NewOrder), transaction], (c) => createOrder(c)); // 通過
+orders.post("/", [body(NewOrder), transaction], createOrder); // fails
+orders.post("/", [newOrder, transaction], createOrder);       // works (const newOrder = body(NewOrder))
+orders.post("/", [body(NewOrder), transaction], (c) => createOrder(c)); // works
 ```
 
-把 handler 寫成獨立函式是很常見的寫法，錯誤訊息（`No overload matches this call`）也看不出原因。
-試過在 handler 參數型別加 `NoInfer`，沒有用。當時用「步驟先存成常數」繞過。
+Writing the handler as a separate function is common, and the error, `No overload matches this call`, didn't explain the problem. Adding `NoInfer` to the handler's parameter didn't help. The workaround was to store the step in a constant first.
 
-原因是整個步驟陣列要一次推導。路由改成鏈式宣告後每次只推導一步，
-`post("/").body(NewOrder).wrap(transaction).handle(createOrder)` 直接通過。
+The cause was that TypeScript had to infer the whole array of steps at once. With chained declarations, it infers one step at a time, so `post("/").body(NewOrder).wrap(transaction).handle(createOrder)` compiles.
 
-## 2. guard 讀到的資料可能在交易前就過期
+## 2. Data read by a guard can be out of date in the transaction
 
-`[loadOwnOrder, transaction]` 先查訂單、後開交易，兩個同時的取消請求都會通過狀態檢查。
-這裡在 commit 時再檢查一次。另一個寫法是 `[transaction, loadOwnOrder]`，讓 guard 用 `c.tx` 查詢，
-但 `GET` 路由沒有 `tx`，要寫兩個版本。建議在 `docs/api.md` 寫明：guard 查到的資料用來決定能不能進來，
-會改資料的規則要在交易裡再確認。
+`[loadOwnOrder, transaction]` reads the order before the transaction starts, so two cancellations at the same time both pass the check. This example checks again on commit.
 
-## 3. 啟動失敗時，卡住的 `stop` 讓 `startAll` 永遠不返回（已修正）
+Another way is `[transaction, loadOwnOrder]`, where the guard reads through `c.tx`. But `GET` routes have no `tx`, so the guard would need two versions. The guide to guards now says to check such rules again inside the transaction.
 
-不是寫法問題，是 `core` 的 bug，由性質測試確認。清理現在有時限（預設 8 秒）。
+## 3. A stuck stop kept startAll from ever returning after a failed start (fixed)
 
-## 4. 受保護前綴裡的公開路由要寫在 `group` 外面
+This was a bug in `core`, not a problem with the API. A property test confirmed it. Cleanup now has a time limit of 8 seconds by default.
 
-`/admin/login` 不能寫在 `group("/admin", …)` 裡，要在外面寫完整路徑加 `bypasses`。
-讀程式時，管理區的路由分散在兩處。
+## 4. A public route under a protected prefix goes outside the group
 
-## 5. 拆檔要宣告 `c` 的型別
+`/admin/login` can't be declared in `group("/admin", …)`. It needs its full path outside the group and `bypasses`. As a result, the routes of the admin area are in two places.
 
-`type SignedIn = Context<Base, [ReturnType<typeof requireUserWith>]>`。寫一次就能共用，比預期好接受。
+## 5. Splitting routes into files means declaring the type of c
 
-## 沒有造成問題的
+`type SignedIn = Context<Base, [ReturnType<typeof requireUserWith>]>` is written once and shared, which was easier to accept than expected.
 
-- **重複列 guard：** 只有 `loadOwnOrder` 出現在兩條路由，不需要 `with()`。
-- **工廠要建立一次：** `requireUser` 建立一次共用即可。這個範例沒有重疊的前綴，沒有遇到稽核錯誤。
-- **交易與 4xx：** 範例都用丟出錯誤表示失敗，沒有誤 commit。這仍是要靠使用者記得的規則。
+## What caused no problems
+
+- **Repeating guards:** only `loadOwnOrder` appears on two routes, so a `with()` helper isn't needed.
+- **Creating a guard once:** sharing one `requireUser` was enough. The example has no overlapping prefixes and never hit an audit error.
+- **Transactions and 4xx responses:** the example always throws to signal failure, so nothing was committed by mistake. This still depends on people remembering the rule.

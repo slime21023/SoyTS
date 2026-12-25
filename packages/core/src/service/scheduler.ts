@@ -2,30 +2,42 @@ import { Cron } from "croner";
 import type { Logger } from "../logger.ts";
 import type { Lifecycle } from "./lifecycle.ts";
 
+/** A function that runs on a schedule. List it in the `jobs` of your `Service`. */
 export interface Job {
+  /** Identifies the job in logs. Must be unique within a service. */
   name: string;
-  /** 5 個欄位的 cron 表示式（分 時 日 月 週），或 @daily 這類別名。 */
+  /**
+   * Five cron fields (minute, hour, day of month, month, day of week) or an alias such as `@daily`.
+   * An invalid schedule stops the service from starting.
+   */
   cron: string;
-  /** IANA 時區名稱，預設 UTC。 */
+  /** IANA time zone name. Defaults to UTC. */
   timezone?: string;
-  /** signal 在關閉期限快到時中止，job 要盡快收尾並結束。 */
+  /**
+   * Does the work. If it rejects, the error is logged and the run isn't retried.
+   *
+   * `signal` aborts when the shutdown deadline is close. Clean up and return soon after.
+   */
   run(signal: AbortSignal): Promise<void>;
 }
 
 export interface SchedulerOptions {
   logger?: Logger;
-  /** 要 job 提早收尾。stop 仍會等它結束。 */
+  /** Aborts the signal of running jobs early. `stop` still waits for them to finish. */
   interrupt?: AbortSignal;
 }
 
-// setTimeout 最長只能等約 24.8 天，超過要分段。
+// setTimeout can wait at most about 24.8 days, so longer waits are split.
 const maxDelay = 2 ** 31 - 1;
 
 /**
- * 在目前的程序裡依時間執行 job。
+ * Runs jobs on schedule in the current process. `run` does this for you, so call it directly only
+ * in an adapter, or in a test to check that schedules are valid.
  *
- * 同一個 job 不會重疊執行，執行期間經過的時間點直接略過。停機期間錯過的不補跑。
- * 多個程序各自啟用排程器時，每個程序都會執行一次。
+ * A job never overlaps itself: times that pass during a run are skipped. Runs missed while the
+ * process was down aren't made up. Schedulers in different processes don't coordinate.
+ *
+ * @throws If a schedule is invalid or two jobs have the same name.
  */
 export function createScheduler(
   jobs: readonly Job[],
@@ -40,7 +52,7 @@ export function createScheduler(
 
   const timers = new Map<Job, ReturnType<typeof setTimeout>>();
   const running = new Map<Job, Promise<void>>();
-  // 有值代表排程中。每次啟動用新的一個。
+  // Set while the scheduler is running. Each start creates a new one.
   let current: AbortController | undefined;
 
   function arm(job: Job, schedule: Cron, controller: AbortController): void {
@@ -53,11 +65,11 @@ export function createScheduler(
       else fire();
     };
     const fire = () => {
-      // 關閉逾時後重新啟動，上一次的執行可能還沒結束。略過這個時間點。
+      // After a stop that timed out and a restart, the previous run may still be going. Skip this time.
       if (running.has(job)) return arm(job, schedule, controller);
       const work = execute(job, controller.signal).finally(() => {
         running.delete(job);
-        // 跑完才排下一次，所以不會重疊。已經關閉或重新啟動就不再排。
+        // Scheduling the next run only now prevents overlap. A stop or restart ends this chain.
         if (current === controller) arm(job, schedule, controller);
       });
       running.set(job, work);
@@ -102,15 +114,14 @@ export function createScheduler(
   };
 }
 
-/** 寫錯的設定在建立排程器時就丟錯誤，不等到該執行的時候。 */
 function parse({ name, cron, timezone = "UTC" }: Job): Cron {
   const fail = (cause?: unknown) =>
     new Error(`job「${name}」的排程無效：${cron}（${timezone}）`, { cause });
-  // croner 也接受單次的日期字串，這裡只收 cron 表示式。
+  // croner also accepts a date string for a single run. Only cron expressions are allowed here.
   if (!cron.startsWith("@") && cron.trim().split(/\s+/).length !== 5) throw fail();
   try {
     const schedule = new Cron(cron, { mode: "5-part", timezone });
-    // 時區錯誤要到計算時間時才會丟出；null 代表永遠不會觸發。
+    // croner reports a bad time zone only when it computes a time. null means it never fires.
     if (schedule.nextRun() === null) throw new Error("永遠不會觸發");
     return schedule;
   } catch (cause) {

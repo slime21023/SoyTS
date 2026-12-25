@@ -1,0 +1,26 @@
+{
+  "name": "@soyts/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview",
+    "typecheck": "tsc -p tsconfig.json && bun scripts/check-examples.ts"
+  },
+  "devDependencies": {
+    "@soyts/adapter-bun": "workspace:*",
+    "@soyts/adapter-node": "workspace:*",
+    "@soyts/adapter-workers": "workspace:*",
+    "@soyts/core": "workspace:*",
+    "@soyts/otel": "workspace:*",
+    "@soyts/swagger-ui": "workspace:*",
+    "@types/bun": "catalog:",
+    "@valibot/to-json-schema": "^1.8.1",
+    "mermaid": "^13.0.0",
+    "typescript": "catalog:",
+    "valibot": "^1.6.0",
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.0"
+  }
+}
