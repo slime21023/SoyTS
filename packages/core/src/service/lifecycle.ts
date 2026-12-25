@@ -56,13 +56,13 @@ export async function startAll(
     // If one part fails or takes too long, the others still have to stop.
     for (const part of started.splice(0).reverse()) await attempt(() => part.stop?.(stopSignal));
     await late;
-    if (errors.length > 0) throw new AggregateError(errors, "元件關閉失敗");
+    if (errors.length > 0) throw new AggregateError(errors, "Failed to stop parts");
   }
 
   async function stop(stopSignal: AbortSignal): Promise<void> {
     if (!starting) return close(stopSignal);
     shutdownSignal ??= stopSignal;
-    interrupt.abort(new Error("啟動期間收到關閉要求"));
+    interrupt.abort(new Error("Shutdown was requested during startup"));
     await abortable(cleanup.promise, stopSignal);
   }
 
@@ -83,7 +83,10 @@ export async function startAll(
     // time limit, or a stuck stop() would keep the failure from ever being reported. Not
     // AbortSignal.timeout, because its timer doesn't keep the process alive.
     const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(new Error("清理逾時")), rollbackTimeoutMs);
+    const timer = setTimeout(
+      () => deadline.abort(new Error("Cleanup timed out")),
+      rollbackTimeoutMs,
+    );
     const until = shutdownSignal ?? deadline.signal;
     const abandoned = current;
     // A part that fails to start cleans up after itself. Stop it only if it starts after all.

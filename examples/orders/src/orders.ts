@@ -28,13 +28,13 @@ export const OrderEvents = events({ order: OrderView });
 /** Extra fields of a 409, which are the `extensions` of the HttpError. */
 export const OrderConflict = v.pipe(
   v.object({ currentStatus: OrderView.entries.status }),
-  v.description("訂單狀態不允許這個操作"),
+  v.description("The status of the order doesn't allow this"),
 );
 
 const { get, post } = routes<SignedIn>();
 
 // A plain object, shared by spreading it.
-const ownOrder = { 200: OrderView, 404: "找不到訂單，或訂單不屬於你" };
+const ownOrder = { 200: OrderView, 404: "The order doesn't exist or isn't yours" };
 
 export function orderRoutes(db: Database) {
   const loadOwnOrder = loadOwnOrderFrom(db);
@@ -100,7 +100,7 @@ export async function importOrders(c: {
 async function cancelOrder(c: { order: Order; tx: Tx }) {
   if (c.order.status !== "open") {
     const extensions = { currentStatus: c.order.status };
-    throw new HttpError(409, { detail: "訂單已經取消", extensions });
+    throw new HttpError(409, { detail: "The order is already cancelled", extensions });
   }
   return reply(200, await c.tx.cancel(c.order.id));
 }

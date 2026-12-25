@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import document from "../src/openapi.json" with { type: "json" };
 import { ordersService } from "../src/service.ts";
 
-test("整個服務不必啟動程序就能測", async () => {
+test("the whole service can be tested without starting a process", async () => {
   const { app, port, parts } = await ordersService({ env: { PORT: "0" }, logger: console });
   expect(port).toBe(0);
   expect(parts).toEqual([]);
   const response = await app.fetch(new Request("http://localhost/orders"));
   expect(response.status).toBe(401);
 });
-test("OpenAPI 文件的路徑由設定決定", async () => {
+test("configuration decides the path of the OpenAPI document", async () => {
   const get = async (env: Record<string, string>, path: string) => {
     const { app } = await ordersService({ env, logger: console });
     return await app.fetch(new Request(`http://localhost${path}`));
@@ -26,14 +26,14 @@ test("OpenAPI 文件的路徑由設定決定", async () => {
   await expect(get({ DOCS_PATH: "/admin/api.json" }, "/")).rejects.toThrow();
 });
 
-test("文件標明哪些路由需要登入", () => {
+test("the document shows which routes need sign-in", () => {
   const { paths, components } = document;
   expect(components.securitySchemes.bearer.scheme).toBe("bearer");
   expect(paths["/admin/orders"].get.security).toEqual([{ bearer: [] }]);
   expect(paths["/login"].post).not.toHaveProperty("security");
 });
 
-test("CORS_ORIGINS 的網站可以從瀏覽器呼叫", async () => {
+test("websites in CORS_ORIGINS can call the API from a browser", async () => {
   const env = { CORS_ORIGINS: "https://a.test, https://b.test" };
   const { app } = await ordersService({ env, logger: console });
   const preflight = async (origin: string) => {
@@ -47,7 +47,7 @@ test("CORS_ORIGINS 的網站可以從瀏覽器呼叫", async () => {
   await expect(invalid).rejects.toThrow("a.test");
 });
 
-test("PROXY_HOPS 決定要不要採用代理轉送的位址", async () => {
+test("PROXY_HOPS decides whether the forwarded address is used", async () => {
   const logged = async (env: Record<string, string>) => {
     const addresses: unknown[] = [];
     const info = (_: string, fields?: Record<string, unknown>) =>
@@ -61,7 +61,7 @@ test("PROXY_HOPS 決定要不要採用代理轉送的位址", async () => {
   expect(await logged({ PROXY_HOPS: "1" })).toEqual(["203.0.113.7"]);
 });
 
-test("設定錯誤", () => {
+test("invalid configuration", () => {
   expect(ordersService({ env: { PROXY_HOPS: "" }, logger: console })).rejects.toThrow("PROXY_HOPS");
   expect(ordersService({ env: { PORT: "x" }, logger: console })).rejects.toThrow("PORT");
 });

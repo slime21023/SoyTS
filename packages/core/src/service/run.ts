@@ -80,10 +80,10 @@ export async function runOn(
     // Abort jobs and the remaining connections before the deadline. The last quarter is for
     // cleaning up and stopping the parts.
     const early = setTimeout(
-      () => interrupt.abort(new Error("關閉逾時")),
+      () => interrupt.abort(new Error("Shutdown timed out")),
       shutdownTimeoutMs * 0.75,
     );
-    await within(shutdownTimeoutMs, "關閉逾時", stop).finally(() => clearTimeout(early));
+    await within(shutdownTimeoutMs, "Shutdown timed out", stop).finally(() => clearTimeout(early));
   }
 
   host.onSignal(() => {
@@ -92,7 +92,7 @@ export async function runOn(
     shutdown().then(
       () => host.exit(0),
       (error) => {
-        logger.error("關閉失敗", { error });
+        logger.error("Shutdown failed", { error });
         host.exit(1);
       },
     );
@@ -116,7 +116,7 @@ export async function runOn(
      */
     const stopServer = async (signal: AbortSignal) => {
       await server.stop(AbortSignal.any([signal, interrupt.signal]));
-      if (interrupt.signal.aborted) logger.warn("關閉時切斷了還沒結束的連線");
+      if (interrupt.signal.aborted) logger.warn("Shutdown cut connections that hadn't finished");
     };
     // Requests and jobs both use the parts, so they start last and stop first, at the same time.
     const entry: Lifecycle = {
@@ -129,7 +129,7 @@ export async function runOn(
         for (const result of results) if (result.status === "rejected") throw result.reason;
       },
     };
-    await within(startTimeoutMs, "啟動逾時", (signal) =>
+    await within(startTimeoutMs, "Startup timed out", (signal) =>
       startAll([...parts, entry], signal, {
         onShutdown: (given) => {
           stop = given;
@@ -137,14 +137,14 @@ export async function runOn(
       }),
     );
     serving = true;
-    logger.info("服務已啟動", { url: server.url.href });
+    logger.info("Service started", { url: server.url.href });
   } catch (error) {
     // If a signal interrupted startup, shutdown decides the exit code.
     if (stopping) {
-      logger.warn("啟動沒有完成", { error });
+      logger.warn("Startup was interrupted", { error });
       return;
     }
-    logger.error("啟動失敗", { error });
+    logger.error("Startup failed", { error });
     host.exit(1);
   }
 }

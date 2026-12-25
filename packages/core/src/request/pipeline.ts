@@ -40,15 +40,17 @@ function merge(c: object, added: unknown, from: string): void {
   const prototype =
     typeof added === "object" && added !== null ? Object.getPrototypeOf(added) : undefined;
   if (prototype !== Object.prototype && prototype !== null) {
-    throw new TypeError(`${from} 只能交出純物件。要拒絕請求就丟出 HttpError`);
+    throw new TypeError(
+      `${from} can add only a plain object. To reject a request, throw an HttpError`,
+    );
   }
   for (const key of reserved) {
-    if (key in (added as object)) throw new TypeError(`${from} 不可覆蓋 c.${key}`);
+    if (key in (added as object)) throw new TypeError(`${from} can't replace c.${key}`);
   }
   // A result of JSON.parse can have a __proto__ of its own, which would replace the prototype of
   // `c`.
   if (Object.hasOwn(added as object, "__proto__")) {
-    throw new TypeError(`${from} 不可交出 __proto__`);
+    throw new TypeError(`${from} can't add __proto__`);
   }
   Object.assign(c, added);
 }
@@ -76,7 +78,7 @@ export async function run(chain: Chain, c: object, index = 0, checked = false): 
     if (typeof step !== "function") {
       let entered = false;
       const next = (add?: object) => {
-        if (entered) return Promise.reject(new Error("next() 只能呼叫一次"));
+        if (entered) return Promise.reject(new Error("next() can be called only once"));
         entered = true;
         merge(c, add, "next()");
         return until(() => run(chain, c, i + 1, checked), deadline).catch((error) => {

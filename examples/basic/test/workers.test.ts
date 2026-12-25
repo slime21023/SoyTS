@@ -19,7 +19,7 @@ const trigger = async (cron: string) => {
   return (await response.json()) as { outcome: string };
 };
 
-test("同一份 app 在 Workers 上執行", async () => {
+test("the same app runs on Workers", async () => {
   const greeting = await fetch(new URL("/hello/soy", worker.url), {
     headers: { "cf-connecting-ip": "203.0.113.7" },
   });
@@ -41,13 +41,13 @@ test("同一份 app 在 Workers 上執行", async () => {
   expect(await echo(worker.url, "hi")).toBe("hi");
 });
 
-test("cron 觸發會執行對應的 job，沒有對應的就失敗", async () => {
+test("a cron trigger runs the matching job and fails without one", async () => {
   expect((await trigger("0 0 * * *")).outcome).toBe("ok");
-  await worker.waitFor(/送出每日報表/);
+  await worker.waitFor(/Daily report sent/);
   expect((await trigger("1 2 3 4 *")).outcome).toBe("exception");
 });
 
-test("每個 job 都有對應的 cron 觸發", async () => {
+test("every job has a matching cron trigger", async () => {
   const { triggers } = Bun.JSONC.parse(await Bun.file(config).text()) as {
     triggers: { crons: string[] };
   };

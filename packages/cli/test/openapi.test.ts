@@ -17,7 +17,7 @@ const exporting = (title: string) =>
   // It has to exit even if a timer is left.
   `setInterval(() => {}, 1000);\nexport default { info: { title: "${title}" } };\n`;
 
-test("寫出同名的 .json，內容相同時不重寫，check 只比對", async () => {
+test("writes a .json of the same name, skips identical content, and only compares with check", async () => {
   const entry = at("openapi.ts");
   await Bun.write(entry, exporting("v1"));
   expect(await main(["openapi", entry, "--check"])).toBe(1);
@@ -35,7 +35,7 @@ test("寫出同名的 .json，內容相同時不重寫，check 只比對", async
   expect(await Bun.file(at("openapi.json")).json()).toEqual({ info: { title: "v1" } });
 }, 30_000);
 
-test("build 先更新文件再編譯，產生失敗就不編譯", async () => {
+test("build updates the document first and stops if that fails", async () => {
   await Bun.write(at("api.ts"), exporting("built"));
   await Bun.write(
     at("main.ts"),

@@ -70,14 +70,16 @@ function prepare(route: Route<never>, input: object = {}, options?: AppOptions) 
   const local = prefix && route.path === "/" ? "" : route.path;
   const path = `${prefix}${local}`.replace(/\/([:*])([\w$]+)/g, (_match, kind, name) => {
     const value = params[name];
-    if (value === undefined) throw new TypeError(`缺少路徑參數 ${name}`);
+    if (value === undefined) throw new TypeError(`Missing path parameter ${name}`);
     const parts = kind === "*" ? value.split("/") : [value];
     const segments = parts.map((part, i) => {
       // A * parameter can end with a slash.
       const trailing = kind === "*" && part === "" && i === parts.length - 1;
       const segment = trailing ? "" : encodeSegment(part);
       if (segment === undefined) {
-        throw new TypeError(`路徑參數 ${name} 不能是 ${JSON.stringify(value)}，網址無法表示這個值`);
+        throw new TypeError(
+          `The path parameter ${name} can't be ${JSON.stringify(value)}, because a URL can't express it`,
+        );
       }
       return segment;
     });
@@ -175,7 +177,8 @@ export async function connect<Needs, P extends string>(
   };
 
   const response = await app.serve(request, { ...noConnection, upgrade });
-  if (!receiver) throw new Error(`連線被拒絕：${response.status}`, { cause: response });
+  if (!receiver)
+    throw new Error(`The connection was rejected: ${response.status}`, { cause: response });
   const { message } = receiver;
   return {
     send(data) {

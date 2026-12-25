@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { createServer } from "../src/index.ts";
 
 // These two tests wait longer than Bun's idle timeout of 10 seconds, so they're slow.
-test("執行超過閒置逾時的 handler 不會被斷線", async () => {
+test("a handler that runs longer than the idle timeout isn't disconnected", async () => {
   const server = createServer(
     {
       fetch: async () => {
@@ -21,7 +21,7 @@ test("執行超過閒置逾時的 handler 不會被斷線", async () => {
   }
 }, 30_000);
 
-test("回應完的閒置連線仍會關閉", async () => {
+test("an idle connection still closes after a response", async () => {
   const server = createServer({ fetch: () => new Response("ok") }, { port: 0 });
   await server.start();
   try {

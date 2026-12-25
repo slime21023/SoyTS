@@ -24,7 +24,7 @@ const outcome = fc.oneof(
   fc.constant({ kind: "networkError" as const }),
 );
 
-test("不論 handler 回傳或丟出什麼，都有帶請求 ID 的正常回應", async () => {
+test("whatever a handler returns or throws, there's a valid response with a request ID", async () => {
   const seen = { ok: 0, client: 0, server: 0 };
   await fc.assert(
     fc.asyncProperty(outcome, fc.constantFrom("GET", "HEAD"), async (o, method) => {
@@ -57,7 +57,7 @@ test("不論 handler 回傳或丟出什麼，都有帶請求 ID 的正常回應"
         const want: number =
           o.kind === "response" && !spent ? 200 : o.kind === "httpError" && valid ? o.status : 500;
         assert.equal(response.status, want);
-        assert.equal(errors.length, want >= 500 ? 1 : 0, "5xx 要剛好記錄一次");
+        assert.equal(errors.length, want >= 500 ? 1 : 0, "A 5xx must be logged exactly once");
         seen[want < 400 ? "ok" : want < 500 ? "client" : "server"]++;
 
         if (method === "HEAD") assert.equal(response.body, null);
@@ -74,7 +74,7 @@ test("不論 handler 回傳或丟出什麼，都有帶請求 ID 的正常回應"
   assert.ok(Math.min(...Object.values(seen)) > RUNS / 10);
 }, 60_000);
 
-test("失敗、wrap 的轉換與離線時機任意組合，log 都不多不少", async () => {
+test("any mix of failures, wraps, and disconnects is logged exactly as often as it should be", async () => {
   const seen = { logged: 0, quiet: 0 };
   await fc.assert(
     fc.asyncProperty(

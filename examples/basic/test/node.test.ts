@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { echo } from "./echo.ts";
 
-test("同一份 app 在 Node.js 上執行", async () => {
+test("the same app runs on Node.js", async () => {
   const child = Bun.spawn(["node", join(import.meta.dir, "..", "src", "main.node.ts")], {
     env: { ...process.env, PORT: "0", HOST: "127.0.0.1" },
     stdout: "pipe",

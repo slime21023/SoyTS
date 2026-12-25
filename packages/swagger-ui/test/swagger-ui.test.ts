@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { swaggerUi } from "../src/index.ts";
 
-test("每次都回傳完整的網頁，不從其他網站載入檔案", async () => {
+test("returns the complete page every time, and loads no files from other sites", async () => {
   const page = swaggerUi({ info: { title: "訂單" } });
   for (const response of [page(), page()]) {
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
@@ -20,7 +20,7 @@ test("每次都回傳完整的網頁，不從其他網站載入檔案", async ()
   }
 });
 
-test("文件的內容不會變成 HTML 或程式碼", async () => {
+test("the content of the document never becomes HTML or code", async () => {
   const text = "</script><!--<script>alert(1)</script></title><b>&";
   const document = { info: { title: text }, paths: { [text]: {} } };
   const scripts: string[][] = [];

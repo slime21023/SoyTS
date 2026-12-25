@@ -273,19 +273,22 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
 
         if (data !== "") {
           const status = /^HTTP\/1\.[01] (\d{3})/.exec(data)?.[1];
-          assert.ok(status, `回應不是 HTTP：${JSON.stringify(data.slice(0, 80))}`);
+          assert.ok(status, `The response isn't HTTP: ${JSON.stringify(data.slice(0, 80))}`);
           // 501 is for an unsupported method, and 505 for an unsupported version.
           assert.ok(
             Number(status) < 500 || status === "501" || status === "505",
-            `狀態碼 ${status}`,
+            `Status ${status}`,
           );
         }
-        if (raw.complete) assert.ok(data !== "" || closed, "完整的請求沒有得到回應");
-        assert.deepEqual(errors, [], "壞掉的請求不該被記成伺服器錯誤");
+        if (raw.complete) assert.ok(data !== "" || closed, "A complete request got no response");
+        assert.deepEqual(errors, [], "A malformed request must not be logged as a server error");
 
-        assert.ok(!seen.some((call) => call.url.endsWith("/smuggled")), "body 被當成另一個請求");
+        assert.ok(
+          !seen.some((call) => call.url.endsWith("/smuggled")),
+          "The body was taken for another request",
+        );
         const calls = seen.filter((call) => call.id === current);
-        assert.ok(calls.length <= 1, `一個請求讓 app 執行了 ${calls.length} 次`);
+        assert.ok(calls.length <= 1, `One request ran the app ${calls.length} times`);
         count.sent++;
         const [call] = calls;
         if (call) {
@@ -296,7 +299,7 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
           // complete URL (http://host/path), Node.js returns 400 and Bun derives the path by its
           // own rules, so that form isn't compared.
           if (raw.target.startsWith("/")) {
-            assert.equal(url.pathname, expectedPath(raw.target), "路徑被改變");
+            assert.equal(url.pathname, expectedPath(raw.target), "The path was changed");
           }
           assert.equal(url.username + url.password, "");
         }
@@ -305,17 +308,17 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
           server,
           "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
         );
-        assert.equal(health.data.slice(9, 12), "200", "伺服器不再正常回應");
+        assert.equal(health.data.slice(9, 12), "200", "The server no longer responds normally");
       }),
       { numRuns: runs, ...(seed === undefined ? {} : { seed }) },
     );
     // If most requests were already rejected during parsing, this test would prove nothing.
     assert.ok(
       count.reached > count.sent / 20,
-      `到達 app 的請求太少：${count.reached}/${count.sent}`,
+      `Too few requests reached the app: ${count.reached}/${count.sent}`,
     );
     if (process.env.FUZZ_RUNS !== undefined)
-      console.log(`到達 app：${count.reached}/${count.sent}`);
+      console.log(`Reached the app: ${count.reached}/${count.sent}`);
   } finally {
     await server.stop(AbortSignal.timeout(2000));
   }
@@ -323,12 +326,12 @@ async function fuzz(createServer: CreateServer, kind: "app" | "createApp"): Prom
 
 export const fuzzCases: readonly Case[] = [
   {
-    name: "隨機的畸形請求不破壞基本保證",
+    name: "random malformed requests don't break the basic guarantees",
     timeoutMs: 60_000,
     run: (createServer) => fuzz(createServer, "app"),
   },
   {
-    name: "隨機的畸形請求經過 createApp 也一樣",
+    name: "random malformed requests don't break them through createApp either",
     timeoutMs: 60_000,
     run: (createServer) => fuzz(createServer, "createApp"),
   },

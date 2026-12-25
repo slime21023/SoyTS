@@ -20,22 +20,22 @@ const app = createApp([
   get("/files/*path").handle((c) => new Response(c.params.path satisfies string)),
 ]);
 
-test("比對路由並解碼參數", async () => {
+test("matches routes and decodes parameters", async () => {
   expect(await (await call(app, "/users/a%20b")).text()).toBe("a b");
   expect(await (await call(app, "/files/a/b.txt")).text()).toBe("a/b.txt");
 });
 
-test("結尾斜線是不同的路徑", async () => {
+test("a trailing slash makes a different path", async () => {
   expect((await call(app, "/users/1/")).status).toBe(404);
 });
 
-test("不合法的路徑寫法回 400", async () => {
+test("an invalid path gets a 400", async () => {
   for (const path of ["//users/1", "/users//1", "/users/%E0%A4%A", "/users/%00"]) {
     expect([path, (await call(app, path)).status]).toEqual([path, 400]);
   }
 });
 
-test("找不到路徑回 404，方法不符回 405，OPTIONS 回 204", async () => {
+test("an unknown path gets a 404, a wrong method a 405, and OPTIONS a 204", async () => {
   expect((await call(app, "/nothing")).status).toBe(404);
   const notAllowed = await call(app, "/users/1", "DELETE");
   expect(notAllowed.status).toBe(405);
@@ -45,13 +45,13 @@ test("找不到路徑回 404，方法不符回 405，OPTIONS 回 204", async () 
   expect(options.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
 });
 
-test("HEAD 沿用 GET 路由但沒有 body", async () => {
+test("HEAD uses the GET route without a body", async () => {
   const response = await call(app, "/users/1", "HEAD");
   expect(response.status).toBe(200);
   expect(response.body).toBeNull();
 });
 
-test("路由寫法的錯誤在建立 app 時丟出", () => {
+test("mistakes in routes throw when the app is created", () => {
   const ok = () => new Response();
   expect(() => createApp([get("/a/:x").handle(ok), get("/a/:y").handle(ok)])).toThrow(
     RouteConflictError,
@@ -62,7 +62,7 @@ test("路由寫法的錯誤在建立 app 時丟出", () => {
   expect(() => createApp([on("HEAD")("/").handle(ok)])).toThrow(SyntaxError);
 });
 
-test("編碼過的路徑不能避開靜態路由和它的 guard", async () => {
+test("an encoded path can't avoid a static route and its guard", async () => {
   const deny = () => {
     throw new HttpError(401);
   };
@@ -74,7 +74,7 @@ test("編碼過的路徑不能避開靜態路由和它的 guard", async () => {
   expect((await call(guarded, "/about")).status).toBe(200);
 });
 
-test("受保護前綴底下的 404 與 405 也先經過 guard", async () => {
+test("a 404 or 405 under a protected prefix goes through the guard first", async () => {
   const requireToken = (c: { request: Request }) => {
     if (!c.request.headers.has("x-token")) throw new HttpError(401);
   };
@@ -91,7 +91,7 @@ test("受保護前綴底下的 404 與 405 也先經過 guard", async () => {
   expect((await call(guarded, "/elsewhere")).status).toBe(404);
 });
 
-test("別處的路由能回應受保護的前綴時，建立 app 就報錯", () => {
+test("creating the app throws if a route elsewhere can answer under a protected prefix", () => {
   const requireUser = () => {};
   const ok = () => new Response();
   const admin = group("/admin", [requireUser], [get("/users").handle(ok)]);
@@ -103,7 +103,7 @@ test("別處的路由能回應受保護的前綴時，建立 app 就報錯", () 
   expect(() => createApp([admin, bypassing("/public")])).toThrow(GuardBypassError);
 });
 
-test("未處理的錯誤回 500，細節只寫進 log", async () => {
+test("an unhandled error gets a 500, and only the log has details", async () => {
   const logged: string[] = [];
   const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
   const failing = createApp(
@@ -120,14 +120,14 @@ test("未處理的錯誤回 500，細節只寫進 log", async () => {
   expect(logged).toHaveLength(1);
 });
 
-test("handler 沒有回傳 Response 時回 500", async () => {
+test("a handler that doesn't return a Response gets a 500", async () => {
   const broken = createApp([get("/").handle((() => "text") as unknown as () => Response)], {
     logger: silent,
   });
   expect((await call(broken, "/")).status).toBe(500);
 });
 
-test("步驟依 group 由外往內執行，包含路由自己的", async () => {
+test("steps run from the outer group inward and then the route's own", async () => {
   const calls: string[] = [];
   const trace = (name: string) =>
     wrap(async (_c, next) => {
@@ -168,7 +168,7 @@ test("步驟依 group 由外往內執行，包含路由自己的", async () => {
   ]);
 });
 
-test("guard 回傳其他東西時不放行", async () => {
+test("a guard that returns something else doesn't let the request through", async () => {
   const answers: Record<string, () => unknown> = {
     false: () => false,
     null: () => null,
@@ -192,7 +192,7 @@ test("guard 回傳其他東西時不放行", async () => {
   }
 });
 
-test("wrap 能接住後面的錯誤，next 只能呼叫一次", async () => {
+test("a wrap can catch later errors, and next can be called only once", async () => {
   class Conflict extends Error {}
   const events: string[] = [];
   const mapErrors = wrap(async (_c, next) => {
@@ -228,7 +228,7 @@ test("wrap 能接住後面的錯誤，next 只能呼叫一次", async () => {
   expect(events).toEqual(["handler"]);
 });
 
-test("宣告寫到一半可以共用，彼此不影響", async () => {
+test("unfinished declarations can be shared without affecting each other", async () => {
   const calls: string[] = [];
   const base = get("/a").use(() => void calls.push("shared"));
   const app = createApp({
@@ -242,6 +242,6 @@ test("宣告寫到一半可以共用，彼此不影響", async () => {
   expect(calls).toEqual(["shared", "shared", "one"]);
 });
 
-test("同一個前綴不能宣告兩次", () => {
+test("a prefix can't be declared twice", () => {
   expect(() => createApp([group("/a", [], []), group("/a", [], [])])).toThrow(SyntaxError);
 });

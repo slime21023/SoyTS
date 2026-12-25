@@ -14,7 +14,7 @@ export function bestEffortStop(
     async stop(signal) {
       const own = new AbortController();
       const limit = AbortSignal.any([signal, own.signal]);
-      const timer = setTimeout(() => own.abort(new Error("關閉逾時")), timeoutMs);
+      const timer = setTimeout(() => own.abort(new Error("Shutdown timed out")), timeoutMs);
       const aborted = new Promise<never>((_, reject) => {
         if (limit.aborted) reject(limit.reason);
         else limit.addEventListener("abort", () => reject(limit.reason), { once: true });
@@ -25,7 +25,7 @@ export function bestEffortStop(
       try {
         await Promise.race([part.stop?.(limit), aborted]);
       } catch (error) {
-        logger.warn("元件沒有正常關閉", { part: name, error });
+        logger.warn("A part didn't stop cleanly", { part: name, error });
       } finally {
         clearTimeout(timer);
       }

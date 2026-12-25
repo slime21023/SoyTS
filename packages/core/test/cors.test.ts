@@ -59,7 +59,7 @@ const corsHeaders = (response: Response) =>
     [...response.headers].filter(([name]) => name.startsWith("access-control-") || name === "vary"),
   );
 
-test("預檢不經過 guard，依要求回覆", async () => {
+test("a preflight skips guards and gets what it asks for", async () => {
   const { preflight } = setup();
   const response = await preflight("/orders", {
     "access-control-request-headers": "authorization",
@@ -74,14 +74,14 @@ test("預檢不經過 guard，依要求回覆", async () => {
   });
 });
 
-test("預檢不透露路徑是否存在", async () => {
+test("a preflight doesn't reveal whether a path exists", async () => {
   const { preflight } = setup();
   const [known, unknown] = [await preflight("/orders"), await preflight("/orders/a/b")];
   expect(unknown.status).toBe(known.status);
   expect(corsHeaders(unknown)).toEqual(corsHeaders(known));
 });
 
-test("不是預檢的 OPTIONS 照常經過 guard", async () => {
+test("an OPTIONS request that isn't a preflight goes through guards", async () => {
   const { call } = setup();
   const options = { method: "OPTIONS" };
   expect((await call("/orders", { origin }, options)).status).toBe(401);
@@ -91,7 +91,7 @@ test("不是預檢的 OPTIONS 照常經過 guard", async () => {
   expect(allowed.headers.get("allow")).toBe("GET, HEAD, OPTIONS, POST");
 });
 
-test("成功與各種錯誤回應都帶 CORS header，5xx 仍寫進 log", async () => {
+test("successes and errors have CORS headers, and a 5xx is still logged", async () => {
   const { call, errors } = setup();
   const signedIn = { origin, authorization: "x" };
   const responses = [
@@ -116,7 +116,7 @@ test("成功與各種錯誤回應都帶 CORS header，5xx 仍寫進 log", async 
   expect(errors).toHaveLength(3);
 });
 
-test("不在名單的來源沒有允許的 header，仍標示 Vary", async () => {
+test("an origin that isn't listed gets no CORS headers except Vary", async () => {
   const { call, preflight } = setup();
   for (const other of [
     "https://evil.test",
@@ -131,7 +131,7 @@ test("不在名單的來源沒有允許的 header，仍標示 Vary", async () =>
   expect(corsHeaders(await call("/orders", { authorization: "x" }))).toEqual({ vary: "Origin" });
 });
 
-test("對所有網站開放", async () => {
+test("open to every website", async () => {
   const { call } = setup({ origins: "*" });
   expect(corsHeaders(await call("/orders", { origin, authorization: "x" }))).toEqual({
     "access-control-allow-origin": "*",
@@ -139,7 +139,7 @@ test("對所有網站開放", async () => {
   });
 });
 
-test("選項會寫進回應", async () => {
+test("options appear in the response", async () => {
   const { call, preflight } = setup({
     credentials: true,
     methods: ["GET", "POST"],
@@ -164,7 +164,7 @@ test("選項會寫進回應", async () => {
   });
 });
 
-test("保留 handler 自己的設定", async () => {
+test("keeps what the handler set", async () => {
   const { call } = setup();
   const signedIn = { origin, authorization: "x" };
   expect(corsHeaders(await call("/orders/public", signedIn))).toEqual({
@@ -173,7 +173,7 @@ test("保留 handler 自己的設定", async () => {
   expect((await call("/orders/vary", signedIn)).headers.get("vary")).toBe("Accept, Origin");
 });
 
-test("不合法的選項在建立時就報錯", () => {
+test("invalid options throw at creation", () => {
   const invalid = [
     "https://app.test/",
     "https://app.test/path",
@@ -187,23 +187,23 @@ test("不合法的選項在建立時就報錯", () => {
     "",
   ];
   for (const value of invalid) expect(() => cors({ origins: [value] })).toThrow(TypeError);
-  expect(() => cors({ origins: origin as never })).toThrow("陣列");
+  expect(() => cors({ origins: origin as never })).toThrow("array");
   expect(() => cors({ origins: "*", credentials: true })).toThrow("credentials");
   expect(() => cors({ origins: "*", maxAgeSeconds: -1 })).toThrow(RangeError);
   cors({ origins: ["http://localhost:5173", "http://[::1]:3000", "capacitor://localhost"] });
 });
 
-test("放錯位置時 createApp 報錯", () => {
+test("createApp throws if cors is in the wrong place", () => {
   const step = cors({ origins: [origin] });
   const other = cors({ origins: "*" });
   const ok = () => new Response("ok");
-  expect(() => createApp([get("/a").wrap(step).handle(ok)])).toThrow("GET /a 的 cors");
+  expect(() => createApp([get("/a").wrap(step).handle(ok)])).toThrow("cors of GET /a");
   expect(() => createApp([on("OPTIONS")("/a").wrap(step).handle(ok)])).toThrow("group");
-  expect(() => createApp([group("/a", [requireToken, step], [])])).toThrow("requireToken 前面");
+  expect(() => createApp([group("/a", [requireToken, step], [])])).toThrow("before requireToken");
   expect(() => createApp([group("/", [requireToken], [group("/a", [step], [])])])).toThrow(
-    "requireToken 前面",
+    "before requireToken",
   );
-  expect(() => createApp([group("/", [step], [group("/a", [other], [])])])).toThrow("兩個 cors");
+  expect(() => createApp([group("/", [step], [group("/a", [other], [])])])).toThrow("two cors");
   // Different prefixes can have different settings.
   createApp([group("/a", [step, requireToken], []), group("/b", [requestLog(), other], [])]);
 });

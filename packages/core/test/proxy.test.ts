@@ -19,13 +19,13 @@ async function call(hops: number, headers: Record<string, string>, url = "http:/
 const addressOf = async (hops: number, value: string) =>
   (await call(hops, { "x-forwarded-for": value }))[0];
 
-test("從右邊數來第 hops 個是用戶端，左邊的不採用", async () => {
+test("the client is entry number hops from the right, and entries further left are ignored", async () => {
   expect(await addressOf(1, "203.0.113.7")).toBe("203.0.113.7");
   expect(await addressOf(1, "6.6.6.6, 203.0.113.7")).toBe("203.0.113.7");
   expect(await addressOf(2, "6.6.6.6,203.0.113.7 , 10.0.0.2")).toBe("203.0.113.7");
 });
 
-test("接受 IPv6 與附帶 port 的寫法", async () => {
+test("accepts IPv6 and addresses with a port", async () => {
   expect(await addressOf(1, "2001:db8::1")).toBe("2001:db8::1");
   expect(await addressOf(1, "[2001:db8::1]")).toBe("2001:db8::1");
   expect(await addressOf(1, "[2001:db8::1]:4711")).toBe("2001:db8::1");
@@ -33,7 +33,7 @@ test("接受 IPv6 與附帶 port 的寫法", async () => {
   expect(await addressOf(1, "::ffff:203.0.113.7")).toBe("203.0.113.7");
 });
 
-test("項目不足或不是 IP 時，位址和協定都用直接連線的", async () => {
+test("with too few entries or an invalid IP address, the address and protocol of the direct connection are used", async () => {
   const direct = ["10.0.0.1", "http://api.test/a"] as [string, string];
   const proto = { "x-forwarded-proto": "https" };
   expect(await call(1, proto)).toEqual(direct);
@@ -44,7 +44,7 @@ test("項目不足或不是 IP 時，位址和協定都用直接連線的", asyn
   }
 });
 
-test("只換協定，其他部分維持原樣", async () => {
+test("replaces only the protocol", async () => {
   const urlOf = async (proto: string, url: string) => {
     const headers = {
       "x-forwarded-for": "203.0.113.7",
@@ -62,7 +62,7 @@ test("只換協定，其他部分維持原樣", async () => {
   }
 });
 
-test("換協定後 body 和中止訊號仍然有效", async () => {
+test("the body and abort signal still work after the protocol is replaced", async () => {
   const headers = { "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
   const init = { method: "POST", body: "hello", headers };
   const response = await behindProxy(app, { hops: 1 }).fetch(
@@ -84,13 +84,13 @@ test("換協定後 body 和中止訊號仍然有效", async () => {
   expect(signal?.aborted).toBe(true);
 });
 
-test("hops 是 0 時不採用任何 header，不合法時建立就報錯", async () => {
+test("with 0 hops, headers are ignored, and an invalid value throws at creation", async () => {
   expect(behindProxy(app, { hops: 0 })).toBe(app);
   for (const hops of [-1, 1.5, Number.NaN])
     expect(() => behindProxy(app, { hops })).toThrow("hops");
 });
 
-test("fetch 忽略運行時多傳的參數，沒有 serve 的 app 仍可使用", async () => {
+test("fetch ignores extra arguments from the runtime, and an app without serve still works", async () => {
   // Bun.serve and Workers pass a second argument, which must not be taken for the connection.
   const fetch = app.fetch as (request: Request, extra: unknown) => Promise<Response>;
   const response = await fetch(new Request("http://api.test/a"), { clientAddress: "6.6.6.6" });

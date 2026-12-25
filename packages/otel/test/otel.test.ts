@@ -87,7 +87,7 @@ const boom = () => {
   throw new Error("boom");
 };
 
-test("span 與指標用路由樣式命名，不含 query string", async () => {
+test("spans and metrics are named by the route pattern, without the query string", async () => {
   const call = setup([get("/orders/:id").handle(() => new Response("ok"))]);
   await call("/orders/1?token=secret", { headers: { "x-request-id": "req-1" } });
   await call("/orders/2");
@@ -116,7 +116,7 @@ test("span 與指標用路由樣式命名，不含 query string", async () => {
   });
 });
 
-test("沿用上游的 traceparent，格式不對就另開新的 trace", async () => {
+test("continues an upstream traceparent, and starts a new trace if it's invalid", async () => {
   const call = setup([get("/").handle(() => new Response("ok"))]);
   const traceId = "0af7651916cd43dd8448eb211c80319c";
   await call("/", { headers: { traceparent: `00-${traceId}-b7ad6b7169203331-01` } });
@@ -129,7 +129,7 @@ test("沿用上游的 traceparent，格式不對就另開新的 trace", async ()
   expect(fresh?.parentSpanContext).toBeUndefined();
 });
 
-test("只有 5xx 算錯誤，包含已經被 wrap 轉成回應的", async () => {
+test("only a 5xx is an error, including one that a wrap turned into a response", async () => {
   const convert = wrap(async (_c, next) => {
     try {
       return await next();
@@ -161,7 +161,7 @@ test("只有 5xx 算錯誤，包含已經被 wrap 轉成回應的", async () => 
   ]);
 });
 
-test("用戶端先離線不算伺服器錯誤，逾時則記成 503", async () => {
+test("a disconnect isn't a server error, and a timeout is recorded as 503", async () => {
   const client = new AbortController();
   const wait = (before: () => void) =>
     get("/").handle(
@@ -182,7 +182,7 @@ test("用戶端先離線不算伺服器錯誤，逾時則記成 503", async () =
   expect(late?.status.code).toBe(SpanStatusCode.ERROR);
 });
 
-test("任意的 HTTP 方法不會增加指標的數量", async () => {
+test("arbitrary HTTP methods don't add metrics", async () => {
   const call = setup([on("PURGE")("/").handle(() => new Response("ok"))]);
   await call("/", { method: "PURGE" });
   await call("/", { method: "XYZZY" });
@@ -196,7 +196,7 @@ test("任意的 HTTP 方法不會增加指標的數量", async () => {
   ]);
 });
 
-test("c.span 是目前的 span；有 context manager 時子 span 自動接上", async () => {
+test("c.span is the current span, and with a context manager, child spans attach to it", async () => {
   const query = () => trace.getTracer("db").startSpan("query").end();
   const call = setup([
     get("/").handle(async (c) => {
@@ -221,7 +221,7 @@ test("c.span 是目前的 span；有 context manager 時子 span 自動接上", 
   expect(new Set(parents).size).toBe(2);
 });
 
-test("組裝之後才註冊 provider 仍會記錄，沒有註冊也能正常回應", async () => {
+test("a provider registered after assembly still records, and responses work without one", async () => {
   unregister();
   const items = [get("/").handle(() => new Response("ok"))];
   const early = setup(items);
@@ -233,11 +233,11 @@ test("組裝之後才註冊 provider 仍會記錄，沒有註冊也能正常回�
   expect(await durations()).toHaveLength(1);
 });
 
-test("observed 記下 job 的耗時與成敗，錯誤照樣往外丟", async () => {
+test("observed records the duration and result of a job, and errors still pass through", async () => {
   const { signal } = new AbortController();
   let received: AbortSignal | undefined;
   const good = observed({
-    name: "清理",
+    name: "cleanup",
     cron: "@daily",
     timezone: "Asia/Taipei",
     run: async (given) => {
@@ -245,22 +245,22 @@ test("observed 記下 job 的耗時與成敗，錯誤照樣往外丟", async () 
     },
   });
   const bad = observed({
-    name: "報表",
+    name: "report",
     cron: "@daily",
     run: () => Promise.reject(new TypeError()),
   });
-  expect(good).toMatchObject({ name: "清理", cron: "@daily", timezone: "Asia/Taipei" });
+  expect(good).toMatchObject({ name: "cleanup", cron: "@daily", timezone: "Asia/Taipei" });
   await good.run(signal);
   expect(received).toBe(signal);
   await expect(bad.run(signal)).rejects.toThrow(TypeError);
 
   expect(spans.getFinishedSpans().map((span) => [span.name, span.status.code])).toEqual([
-    ["job 清理", SpanStatusCode.UNSET],
-    ["job 報表", SpanStatusCode.ERROR],
+    ["job cleanup", SpanStatusCode.UNSET],
+    ["job report", SpanStatusCode.ERROR],
   ]);
   const metric = await histogram("soyts.job.duration");
   expect(metric?.dataPoints.map((point) => point.attributes)).toEqual([
-    { "soyts.job.name": "清理" },
-    { "soyts.job.name": "報表", "error.type": "TypeError" },
+    { "soyts.job.name": "cleanup" },
+    { "soyts.job.name": "report", "error.type": "TypeError" },
   ]);
 });

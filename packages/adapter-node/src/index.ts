@@ -198,7 +198,7 @@ export function createServer(app: App, options: ServeOptions): Server {
     try {
       return await serve(app, request, connection);
     } catch (error) {
-      if (!signal.aborted) logger.error("請求處理失敗", { error, method: request.method });
+      if (!signal.aborted) logger.error("Request failed", { error, method: request.method });
       return toProblemResponse(error);
     }
   }
@@ -213,7 +213,8 @@ export function createServer(app: App, options: ServeOptions): Server {
       await send(await respond(incoming, disconnected.signal), outgoing);
     } catch (error) {
       if (disconnected.signal.aborted) return;
-      if (!isLogged(error)) logger.error("回應傳送失敗", { error, method: incoming.method });
+      if (!isLogged(error))
+        logger.error("Failed to send response", { error, method: incoming.method });
       if (outgoing.headersSent) outgoing.destroy();
       else outgoing.writeHead(500).end();
     } finally {
@@ -246,7 +247,7 @@ export function createServer(app: App, options: ServeOptions): Server {
         serveSocket(ws, accept);
       });
       wss.off("headers", addHeaders);
-      if (!upgraded) throw new HttpError(400, { detail: "WebSocket 握手失敗" });
+      if (!upgraded) throw new HttpError(400, { detail: "WebSocket handshake failed" });
       return new Response(null);
     });
     if (upgraded || socket.destroyed) return;
@@ -260,11 +261,11 @@ export function createServer(app: App, options: ServeOptions): Server {
 
   return {
     get url() {
-      if (!active) throw new Error("服務尚未啟動");
+      if (!active) throw new Error("The server hasn't started");
       return active.url;
     },
     async start() {
-      if (active) throw new Error("服務已經啟動");
+      if (active) throw new Error("The server has already started");
       closing = new AbortController();
       const server = createHttpServer(
         {

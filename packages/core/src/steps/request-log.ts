@@ -29,7 +29,7 @@ export function requestLog({ logger = console }: RequestLogOptions = {}): Wrap<B
         if (status >= 500 && clientGone(c.signal)) status = 499;
         throw error;
       } finally {
-        logger.info("請求完成", {
+        logger.info("Request completed", {
           requestId: c.requestId,
           method: c.request.method,
           path: new URL(c.request.url).pathname,

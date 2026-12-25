@@ -14,12 +14,12 @@ export default {
   /** Called by triggers.crons in wrangler.jsonc, which must match the `cron` of the job exactly. */
   async scheduled({ cron }: { cron: string }) {
     const due = jobs.filter((job) => job.cron === cron);
-    if (due.length === 0) throw new Error(`沒有 job 的排程是 ${cron}`);
+    if (due.length === 0) throw new Error(`No job has the schedule ${cron}`);
     // If one job fails, the others still have to finish. Workers doesn't announce that time is
     // running out, so this signal never aborts.
     const { signal } = new AbortController();
     const results = await Promise.allSettled(due.map((job) => job.run(signal)));
     const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
-    if (errors.length > 0) throw new AggregateError(errors, "job 執行失敗");
+    if (errors.length > 0) throw new AggregateError(errors, "Jobs failed");
   },
 };

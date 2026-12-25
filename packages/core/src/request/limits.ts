@@ -15,14 +15,14 @@ export const defaultLimits: Limits = { maxBodyBytes: 1024 * 1024, timeoutMs: 30_
 const maxTimeoutMs = 2 ** 31 - 1;
 
 export function assertLimits({ maxBodyBytes, timeoutMs }: Limits): void {
-  if (!(maxBodyBytes >= 0)) throw new RangeError(`maxBodyBytes 不能是 ${maxBodyBytes}`);
+  if (!(maxBodyBytes >= 0)) throw new RangeError(`Invalid maxBodyBytes: ${maxBodyBytes}`);
   if (!(timeoutMs > 0 && (timeoutMs <= maxTimeoutMs || timeoutMs === Infinity))) {
-    throw new RangeError(`timeoutMs 要是 1 到 ${maxTimeoutMs} 或 Infinity：${timeoutMs}`);
+    throw new RangeError(`timeoutMs must be from 1 to ${maxTimeoutMs}, or Infinity: ${timeoutMs}`);
   }
 }
 
 export function bodyTooLarge(maxBytes: number): HttpError {
-  return new HttpError(413, { detail: `body 超過 ${maxBytes} 位元組` });
+  return new HttpError(413, { detail: `The body is larger than ${maxBytes} bytes` });
 }
 
 /**
@@ -38,7 +38,7 @@ export function limitRequest(request: Request, { maxBodyBytes, timeoutMs }: Limi
   if (request.signal.aborted) follow();
   else request.signal.addEventListener("abort", follow, { once: true });
   const expire = () => {
-    const error = new HttpError(503, { detail: "處理逾時" });
+    const error = new HttpError(503, { detail: "The request timed out" });
     deadline.abort(error);
     combined.abort(error);
   };
@@ -78,7 +78,7 @@ function limitStream(request: Request, maxBytes: number): ReadableStream<Uint8Ar
         // Reading fails because the client didn't send a complete body, through a disconnect or bad
         // framing. That isn't the server's fault.
         const { done, value } = await reader.read().catch((cause) => {
-          throw new HttpError(400, { detail: "請求的 body 不完整", cause });
+          throw new HttpError(400, { detail: "The request body is incomplete", cause });
         });
         if (done) return controller.close();
         size += value.byteLength;

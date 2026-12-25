@@ -83,13 +83,14 @@ export function filterReply(
   for (const [key, declared] of Object.entries(responses)) {
     const status = Number(key);
     if (typeof declared !== "string" && !("~standard" in declared)) {
-      if (status !== 200) throw new TypeError(`${label} 的事件串流只能宣告在 200，不是 ${key}`);
+      if (status !== 200)
+        throw new TypeError(`${label} can declare an event stream only for 200, not ${key}`);
       streamed = declared;
       continue;
     }
     if (typeof declared === "string" || status < 200 || status > 299) continue;
     if (status === 204 || status === 205) {
-      throw new TypeError(`${label} 的 ${status} 沒有 body，只能寫說明`);
+      throw new TypeError(`${label}: ${status} has no body, so it can have only a description`);
     }
     schemas.set(status, declared);
   }
@@ -103,13 +104,14 @@ export function filterReply(
       if (result instanceof EventStream && result.schemas === streamed?.schemas) return result;
       if (typeof responses[result.status] === "string") return result;
       throw new TypeError(
-        `回應 ${result.status} 沒有經過過濾，要用 reply() 或 events 的 respond()`,
+        `The ${result.status} response wasn't filtered. Use reply() or the respond() of events`,
       );
     }
-    if (!(result instanceof Reply)) throw new TypeError("handler 要回傳 reply() 的結果");
+    if (!(result instanceof Reply))
+      throw new TypeError("The handler must return the result of reply()");
     const { status, data, headers } = result;
     const schema = schemas.get(status);
-    if (!schema) throw new TypeError(`回應 ${status} 沒有在 responses 宣告 schema`);
+    if (!schema) throw new TypeError(`responses has no schema for the status ${status}`);
     return Response.json(await filter(schema, status, data), {
       status,
       ...(headers && { headers }),
@@ -123,6 +125,6 @@ async function filter(schema: StandardSchemaV1, status: number, data: unknown): 
   } catch (error) {
     if (!(error instanceof ValidationError)) throw error;
     // A ValidationError would become a 422 and blame the client for the server's mistake.
-    throw new Error(`回應 ${status} 不符合 responses。${error.message}`);
+    throw new Error(`The ${status} response doesn't match responses. ${error.message}`);
   }
 }

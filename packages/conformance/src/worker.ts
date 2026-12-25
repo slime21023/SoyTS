@@ -36,7 +36,7 @@ export async function startWorker(config: string): Promise<RunningWorker> {
     for (;;) {
       const found = pattern.exec(output);
       if (found) return found;
-      if (child.exitCode !== null) throw new Error(`wrangler 已結束：\n${output}`);
+      if (child.exitCode !== null) throw new Error(`wrangler exited:\n${output}`);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   };

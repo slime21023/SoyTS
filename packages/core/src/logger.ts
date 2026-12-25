@@ -22,7 +22,7 @@ export function createJsonLogger({
       line = JSON.stringify({ ...fields, ...base }, serialize);
     } catch {
       // Logging must never make the caller fail.
-      line = JSON.stringify({ ...base, logError: "欄位無法序列化" });
+      line = JSON.stringify({ ...base, logError: "The fields can't be serialized" });
     }
     write(line, level);
   };

@@ -10,7 +10,7 @@ const Id: StandardSchemaV1<{ id: string }> = {
       const { id } = value as { id: unknown };
       return typeof id === "string"
         ? { value: { id } }
-        : { issues: [{ message: `收到 ${id}`, path: ["id"] }] };
+        : { issues: [{ message: `got ${id}`, path: ["id"] }] };
     },
   },
 };
@@ -26,7 +26,7 @@ async function call(route: ReturnType<ReturnType<typeof get>["handle"]>) {
   return { response, errors, text: await response.text() };
 }
 
-test("只送出宣告過的欄位，保留狀態碼與 header", async () => {
+test("sends only declared fields and keeps the status and headers", async () => {
   const route = post("/", { responses: { 201: Id } }).handle(() =>
     reply(201, row, { headers: { location: "/1" } }),
   );
@@ -38,7 +38,7 @@ test("只送出宣告過的欄位，保留狀態碼與 header", async () => {
   ]);
 });
 
-test("不符合 schema 時交易會 rollback，回 500 且不透露內容", async () => {
+test("data that doesn't match the schema rolls back and returns a 500 without details", async () => {
   const events: string[] = [];
   const transaction = wrap(async (_c, next) => {
     try {
@@ -58,18 +58,18 @@ test("不符合 schema 時交易會 rollback，回 500 且不透露內容", asyn
   expect(text).not.toContain("42");
   expect(events).toEqual(["rollback"]);
   expect(String((errors[0] as { error: Error }).error)).toContain(
-    "不符合 responses。資料不符合格式：id",
+    "doesn't match responses. Data doesn't match the schema: id",
   );
 });
 
-test("繞過型別回傳沒過濾的 Response 也送不出去", async () => {
+test("an unfiltered Response that gets past the types isn't sent", async () => {
   const route = get("/", { responses: { 200: Id } }).handle((() => Response.json(row)) as never);
   const { response, text } = await call(route as never);
   expect(response.status).toBe(500);
   expect(text).not.toContain("secret");
 });
 
-test("繞過型別用了沒宣告的狀態碼，或直接回傳資料，都回 500", async () => {
+test("an undeclared status or plain data that gets past the types returns a 500", async () => {
   for (const result of [reply(201, row), row]) {
     const route = get("/", { responses: { 200: Id } }).handle((() => result) as never);
     const { response, text } = await call(route as never);
@@ -78,13 +78,13 @@ test("繞過型別用了沒宣告的狀態碼，或直接回傳資料，都回 5
   }
 });
 
-test("204 宣告 schema 時，建立 app 就報錯", () => {
+test("creating the app throws if a 204 has a schema", () => {
   const route = get("/", { responses: { 204: Id } }).handle(() => reply(204, row));
-  expect(() => createApp([route])).toThrow("GET / 的 204 沒有 body");
+  expect(() => createApp([route])).toThrow("GET /: 204 has no body");
 });
 
-test("只寫說明的狀態碼可以直接回傳 Response", async () => {
-  const route = get("/", { responses: { 200: Id, 304: "未變更" } }).handle(
+test("a status with only a description can return a Response", async () => {
+  const route = get("/", { responses: { 200: Id, 304: "Not modified" } }).handle(
     () => new Response(null, { status: 304 }),
   );
   expect((await call(route as never)).response.status).toBe(304);

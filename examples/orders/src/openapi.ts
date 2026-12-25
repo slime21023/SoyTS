@@ -9,7 +9,7 @@ import { createTokens } from "./token.ts";
 // Only the routes are read and no request is handled, so stand-ins are enough.
 const app = createOrdersApp({
   db: memoryDatabase([]),
-  tokens: await createTokens("只用來產生文件"),
+  tokens: await createTokens("only-for-generating-the-document"),
   logger: console,
 });
 

@@ -8,7 +8,7 @@ const RUNS = Number(process.env.RUNS ?? 1000);
 const app = { fetch: async () => new Response() };
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("訊號不論何時到達，啟動過的元件都會關閉，結束代碼正確", async () => {
+test("started parts stop and the exit code is right, whenever the signal arrives", async () => {
   const seen = { failed: 0, clean: 0, interrupted: 0 };
   await fc.assert(
     fc.asyncProperty(
@@ -50,12 +50,12 @@ test("訊號不論何時到達，啟動過的元件都會關閉，結束代碼�
         await s.waitIdle();
         await turn();
 
-        const failed = messages.includes("啟動失敗");
-        const interrupted = !failed && !messages.includes("服務已啟動");
+        const failed = messages.includes("Startup failed");
+        const interrupted = !failed && !messages.includes("Service started");
         seen[failed ? "failed" : interrupted ? "interrupted" : "clean"]++;
         // A real exit ends the process, so only the first one counts.
         assert.equal(exits[0], failed ? 1 : 0);
-        assert.deepEqual([...up], [], "有元件沒關閉");
+        assert.deepEqual([...up], [], "A part wasn't stopped");
       },
     ),
     { numRuns: RUNS },
@@ -64,7 +64,7 @@ test("訊號不論何時到達，啟動過的元件都會關閉，結束代碼�
 }, 60_000);
 
 // An unhandled rejection ends a Node.js process. bun test fails the test when there is one.
-test("bestEffortStop 不論元件如何失敗、期限何時到，都不丟出錯誤", async () => {
+test("bestEffortStop never throws, however the part fails and whenever time runs out", async () => {
   await fc.assert(
     fc.asyncProperty(
       fc.constantFrom("absent", "ok", "reject", "throw", "hang"),
@@ -74,7 +74,7 @@ test("bestEffortStop 不論元件如何失敗、期限何時到，都不丟出�
         const logger: Logger = { info() {}, error() {}, warn: (m) => void warnings.push(m) };
         const outer = new AbortController();
         const expire = (when: string) => {
-          if (when === deadline) outer.abort(new Error("期限到了"));
+          if (when === deadline) outer.abort(new Error("Time is up"));
         };
         const stop = () => {
           if (kind === "throw") throw new Error("throw");

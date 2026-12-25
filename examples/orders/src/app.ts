@@ -29,14 +29,14 @@ export function createOrdersApp({ db, tokens, logger, corsOrigins = [], docs }: 
     ),
   };
   const site = [
-    post("/login", { responses: { 200: Token, 401: "帳號或密碼錯誤" } })
+    post("/login", { responses: { 200: Token, 401: "Wrong username or password" } })
       .body(Credentials)
       .handle(loginWith(db, tokens)),
     group("/orders", [requireUser], orderRoutes(db)),
     group("/admin", [requireUser, requireAdmin], admin),
     // A public route under a protected prefix goes outside the group and marks the exception.
     get("/admin/login", { bypasses: ["/admin"], hidden: true }).handle(
-      () => new Response("用 POST /login 登入"),
+      () => new Response("Sign in with POST /login"),
     ),
     // The document lists the admin routes. To keep them private, move these two routes into a group
     // with a guard.

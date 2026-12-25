@@ -67,8 +67,11 @@ const request = (line: string, host = "localhost") =>
   `${line} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`;
 const statusOf = (response: string) => response.slice(9, 12);
 
-const within = <T>(ms: number, work: Promise<T>): Promise<T | "逾時"> =>
-  Promise.race([work, new Promise<"逾時">((resolve) => setTimeout(resolve, ms, "逾時").unref())]);
+const within = <T>(ms: number, work: Promise<T>): Promise<T | "timeout"> =>
+  Promise.race([
+    work,
+    new Promise<"timeout">((resolve) => setTimeout(resolve, ms, "timeout").unref()),
+  ]);
 
 /** A request that never ends by itself. */
 function pendingApp(handle: (request: Request) => Promise<Response>) {
@@ -162,7 +165,7 @@ export const cases: readonly Case[] = [
   ...socketCases,
   ...fuzzCases,
   {
-    name: "body 中斷或寫壞時不記成伺服器錯誤",
+    name: "an interrupted or malformed body isn't logged as a server error",
     run: async (createServer) => {
       const logged: unknown[] = [];
       const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
@@ -190,7 +193,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "把請求交給 app 並回傳狀態、header 與 body",
+    name: "passes requests to the app and returns the status, headers, and body",
     run: (createServer) =>
       serving(
         createServer,
@@ -213,7 +216,7 @@ export const cases: readonly Case[] = [
       ),
   },
   {
-    name: "直接回傳請求的 body 時內容完整",
+    name: "returning the request body directly keeps it complete",
     run: (createServer) =>
       serving(
         createServer,
@@ -226,7 +229,7 @@ export const cases: readonly Case[] = [
       ),
   },
   {
-    name: "form 收到完整的檔案，檔名可以是中文",
+    name: "form gets complete files, with Unicode names",
     run: (createServer) => {
       const app = createApp([
         declarePost("/", { maxBodyBytes: 8 * 1024 * 1024 })
@@ -256,7 +259,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "form 接受 urlencoded，超過上限回 413",
+    name: "form accepts urlencoded, and returns 413 above the limit",
     run: (createServer) => {
       const app = createApp([
         declarePost("/", { maxBodyBytes: 1024 })
@@ -272,7 +275,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "headers 合併重複的值，cookies 讀得到分成多行的 cookie",
+    name: "headers joins repeated values, and cookies reads cookies split over several lines",
     run: (createServer) => {
       const app = createApp([
         get("/")
@@ -292,7 +295,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "form 分得出超過上限、格式錯誤與用戶端斷線",
+    name: "form tells apart a body that's too large, a malformed one, and a disconnect",
     run: async (createServer) => {
       const logged: unknown[] = [];
       const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
@@ -316,7 +319,7 @@ export const cases: readonly Case[] = [
         };
         assert.equal(await status("a".repeat(2048)), 413);
         assert.equal(await status(chunked(1)), 413);
-        assert.equal(await status("不是 multipart"), 400);
+        assert.equal(await status("not multipart"), 400);
         const head =
           "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=X\r\n";
         await partial(server, `${head}content-length: 100\r\n\r\n--X\r\n`, true);
@@ -326,7 +329,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "body 的大小只由 app 限制",
+    name: "only the app limits the size of the body",
     run: (createServer) => {
       const app = createApp([
         declarePost("/", { maxBodyBytes: Number.POSITIVE_INFINITY }).handle(() => new Response()),
@@ -339,17 +342,17 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "啟動前讀 url 會丟出錯誤，重複 stop 不會",
+    name: "reading url before start throws, and stopping twice doesn't",
     run: async (createServer) => {
       const server = createServer({ fetch: () => new Response() }, { port: 0 });
-      assert.throws(() => server.url, /尚未啟動/);
+      assert.throws(() => server.url, /hasn't started/);
       await server.start();
       await server.stop();
       await server.stop();
     },
   },
   {
-    name: "port 被占用時 start 失敗",
+    name: "start fails if the port is in use",
     run: (createServer) =>
       serving(createServer, { fetch: () => new Response() }, async (first) => {
         const second = createServer(first as unknown as App, { port: Number(first.url.port) });
@@ -361,7 +364,7 @@ export const cases: readonly Case[] = [
       }),
   },
   {
-    name: "hostname 限制監聽的位址",
+    name: "hostname restricts the address to listen on",
     run: (createServer) =>
       serving(
         createServer,
@@ -375,7 +378,7 @@ export const cases: readonly Case[] = [
       ),
   },
   {
-    name: "提供用戶端位址，經過 createApp 仍拿得到",
+    name: "provides the client's address, also through createApp",
     run: (createServer) => {
       const app = createApp([get("/").handle((c) => new Response(c.clientAddress))]);
       return serving(
@@ -390,7 +393,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "behindProxy 還原用戶端的位址和協定，body 照常可用",
+    name: "behindProxy restores the client's address and protocol, and the body still works",
     run: (createServer) => {
       const app = createApp([
         declarePost("/").handle(async (c) =>
@@ -410,12 +413,12 @@ export const cases: readonly Case[] = [
           body: new Uint8Array(900_000),
         });
         assert.equal(await unread.text(), "ok");
-        assert.notEqual(await within(1000, server.stop()), "逾時");
+        assert.notEqual(await within(1000, server.stop()), "timeout");
       });
     },
   },
   {
-    name: "瀏覽器的預檢不會被 guard 拒絕，被拒絕的請求帶有 CORS header",
+    name: "guards don't reject preflight requests, and rejected requests have CORS headers",
     run: (createServer) => {
       const origin = "https://app.test";
       const denied = () => {
@@ -440,7 +443,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "app 丟出錯誤時回 500、不含細節，寫進指定的 logger",
+    name: "an error in the app returns a 500 without details and goes to the given logger",
     run: async (createServer) => {
       const logged: string[] = [];
       const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
@@ -463,14 +466,14 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "不支援的方法回 501",
+    name: "an unsupported method gets a 501",
     run: (createServer) =>
       serving(createServer, { fetch: () => new Response() }, async (server) => {
         assert.equal(statusOf(await raw(server, request("TRACE /"))), "501");
       }),
   },
   {
-    name: "Host 不能改變 app 看到的路徑",
+    name: "Host can't change the path that the app sees",
     run: async (createServer) => {
       const seen: string[] = [];
       const app: App = {
@@ -493,7 +496,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "小型回應附上 Content-Length，串流的第一塊立刻送出",
+    name: "small responses have Content-Length, and the first chunk of a stream is sent at once",
     run: (createServer) => {
       const finish = Promise.withResolvers<void>();
       const app = createApp([
@@ -523,7 +526,7 @@ export const cases: readonly Case[] = [
         });
         const received = await within(1000, reading);
         finish.resolve();
-        assert.ok(received !== "逾時");
+        assert.ok(received !== "timeout");
         const decoder = new TextDecoder();
         assert.equal(decoder.decode(received.first.value), "first");
         assert.equal(decoder.decode((await received.reader.read()).value), "second");
@@ -533,7 +536,7 @@ export const cases: readonly Case[] = [
   },
   {
     // Longer than common idle timeouts of about 10 seconds.
-    name: "串流安靜 15 秒也不會斷線",
+    name: "a stream that's quiet for 15 seconds isn't disconnected",
     timeoutMs: 30_000,
     run: (createServer) => {
       const app = createApp([
@@ -548,7 +551,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "回應串流到一半用戶端中斷，來源會停止，c.signal 會中止",
+    name: "a disconnect during a stream stops the source and aborts c.signal",
     run: async (createServer) => {
       // One waits for the next chunk. The other is stuck because the client isn't reading.
       for (const endless of [false, true]) {
@@ -574,13 +577,13 @@ export const cases: readonly Case[] = [
           await new Promise((resolve) => setTimeout(resolve, 50));
           client.abort();
           const stopped = Promise.all([cancelled.promise, aborted.promise]);
-          assert.notEqual(await within(1000, stopped), "逾時");
+          assert.notEqual(await within(1000, stopped), "timeout");
         });
       }
     },
   },
   {
-    name: "串流中途出錯不會被當成正常結束",
+    name: "an error in the middle of a stream isn't taken for a normal end",
     run: (createServer) => {
       const app: App = {
         fetch: () =>
@@ -601,7 +604,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "用戶端中斷時中止 request.signal",
+    name: "a disconnect aborts request.signal",
     run: async (createServer) => {
       const { app, started } = pendingApp(() => new Promise<Response>(() => {}));
       await serving(createServer, app, async (server) => {
@@ -610,13 +613,13 @@ export const cases: readonly Case[] = [
         const { signal } = await started;
         const aborted = new Promise((resolve) => signal.addEventListener("abort", resolve));
         client.abort();
-        assert.notEqual(await within(1000, aborted), "逾時");
+        assert.notEqual(await within(1000, aborted), "timeout");
         await pending;
       });
     },
   },
   {
-    name: "用戶端中斷造成的失敗，createApp 不記成伺服器錯誤",
+    name: "createApp doesn't log a failure caused by a disconnect as a server error",
     run: async (createServer) => {
       const logged: unknown[] = [];
       const logger: Logger = { ...silent, error: (message) => void logged.push(message) };
@@ -645,7 +648,7 @@ export const cases: readonly Case[] = [
           const pending = fetch(server.url, { signal: client.signal }).catch(() => "aborted");
           await started.promise;
           client.abort();
-          assert.notEqual(await within(1000, failed.promise), "逾時");
+          assert.notEqual(await within(1000, failed.promise), "timeout");
           await pending;
           await new Promise((resolve) => setTimeout(resolve, 50));
           assert.deepEqual(logged, []);
@@ -655,7 +658,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "body 超過上限時用戶端收得到 413",
+    name: "the client gets a 413 if the body is too large",
     run: (createServer) =>
       serving(createServer, limited, async (server) => {
         for (const body of ["a".repeat(2048), chunked(1), chunked(64)]) {
@@ -665,20 +668,20 @@ export const cases: readonly Case[] = [
   },
   {
     // If an unread body kept the connection busy, stop() would wait forever.
-    name: "body 沒讀完不會拖住關閉",
+    name: "an unread body doesn't hold up stopping",
     run: (createServer) =>
       serving(createServer, limited, async (server) => {
         for (const path of ["/", "/nothing"]) {
           const response = await post(new URL(path, server.url), "a".repeat(8 * 1024 * 1024));
           await response.text();
         }
-        assert.notEqual(await within(1000, server.stop(AbortSignal.timeout(3000))), "逾時");
+        assert.notEqual(await within(1000, server.stop(AbortSignal.timeout(3000))), "timeout");
       }),
   },
   {
     // The connection becomes idle after the request. Stopping must not wait for the keep-alive
     // timeout.
-    name: "有請求處理中時，stop 在請求完成後就結束",
+    name: "stop finishes as soon as the running request does",
     run: async (createServer) => {
       const gate = Promise.withResolvers<void>();
       const { app, started } = pendingApp(async () => {
@@ -690,13 +693,13 @@ export const cases: readonly Case[] = [
         await started;
         const stopping = server.stop(AbortSignal.timeout(10_000));
         setTimeout(() => gate.resolve(), 100);
-        assert.notEqual(await within(1000, stopping), "逾時");
+        assert.notEqual(await within(1000, stopping), "timeout");
         assert.equal(await pending, "done");
       });
     },
   },
   {
-    name: "關閉逾時會中斷卡住的請求",
+    name: "a stop timeout interrupts a stuck request",
     run: async (createServer) => {
       const { app, started } = pendingApp(() => new Promise<Response>(() => {}));
       await serving(createServer, app, async (server) => {
@@ -711,7 +714,7 @@ export const cases: readonly Case[] = [
     },
   },
   {
-    name: "SSE 立刻送出 header，用戶端中斷後來源會停止",
+    name: "SSE sends headers at once, and a disconnect stops the source",
     run: async (createServer) => {
       const stopped = Promise.withResolvers<void>();
       const app = createApp([
@@ -719,7 +722,7 @@ export const cases: readonly Case[] = [
           Notices.respond(c, async function* () {
             try {
               await aborted(c.signal);
-              yield { event: "notice", data: "太晚了" };
+              yield { event: "notice", data: "too late" };
             } finally {
               stopped.resolve();
             }
@@ -729,17 +732,17 @@ export const cases: readonly Case[] = [
       await serving(createServer, app, async (server) => {
         const client = new AbortController();
         const response = await within(1000, fetch(server.url, { signal: client.signal }));
-        assert.ok(response !== "逾時");
+        assert.ok(response !== "timeout");
         assert.equal(response.headers.get("content-type"), "text/event-stream");
         const reader = (response.body as ReadableStream<Uint8Array>).getReader();
         assert.equal(new TextDecoder().decode((await reader.read()).value), ": open\n\n");
         client.abort();
-        assert.notEqual(await within(1000, stopped.promise), "逾時");
+        assert.notEqual(await within(1000, stopped.promise), "timeout");
       });
     },
   },
   {
-    name: "SSE 中途的錯誤寫進 app 的 logger 一次，用戶端離線造成的不寫",
+    name: "an error in the middle of SSE is logged once, and one caused by a disconnect isn't",
     run: async (createServer) => {
       const logged: [string, unknown][] = [];
       const logger: Logger = {
@@ -776,21 +779,21 @@ export const cases: readonly Case[] = [
           const left = await fetch(new URL("/left", server.url), { signal: client.signal });
           await (left.body as ReadableStream<Uint8Array>).getReader().read();
           client.abort();
-          assert.notEqual(await within(1000, stopped.promise), "逾時");
+          assert.notEqual(await within(1000, stopped.promise), "timeout");
 
           const headers = { "x-request-id": "sse-1" };
           const url = new URL("/broken?token=secret", server.url);
           await assert.rejects(fetch(url, { headers }).then((response) => response.text()));
           await new Promise((resolve) => setTimeout(resolve, 50));
           const fields = { error: boom, requestId: "sse-1", method: "GET", path: "/broken" };
-          assert.deepEqual(logged, [["回應傳送失敗", fields]]);
+          assert.deepEqual(logged, [["Failed to send response", fields]]);
         },
         { logger },
       );
     },
   },
   {
-    name: "開始關閉時 SSE 立刻正常結束，下載仍會送完",
+    name: "SSE ends normally as soon as shutdown starts, and downloads still finish",
     run: async (createServer) => {
       const finish = Promise.withResolvers<void>();
       const app = createApp([
@@ -816,12 +819,12 @@ export const cases: readonly Case[] = [
         assert.equal(text, ': open\n\nevent: notice\nid: 1\ndata: "hi"\n\n');
         finish.resolve();
         assert.equal(await (download as Response).text(), "firstsecond");
-        assert.notEqual(await within(1000, stopping), "逾時");
+        assert.notEqual(await within(1000, stopping), "timeout");
       });
     },
   },
   {
-    name: "run 關閉時切斷不會結束的串流，來源會停止，代碼是 0",
+    name: "run cuts endless streams at shutdown, stops their source, and exits with 0",
     run: async (createServer) => {
       const cancelled = Promise.withResolvers<void>();
       const aborted = Promise.withResolvers<void>();
@@ -865,7 +868,7 @@ export const cases: readonly Case[] = [
       assert.equal(await within(3000, exited.promise), 0);
       assert.equal(partStopped, true);
       const stopped = Promise.all([cancelled.promise, aborted.promise, rest]);
-      assert.notEqual(await within(1000, stopped), "逾時");
+      assert.notEqual(await within(1000, stopped), "timeout");
     },
   },
 ];

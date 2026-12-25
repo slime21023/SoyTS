@@ -45,7 +45,7 @@ export function createScheduler(
 ): Lifecycle {
   const names = new Set<string>();
   const scheduled = jobs.map((job) => {
-    if (names.has(job.name)) throw new Error(`job 名稱重複：${job.name}`);
+    if (names.has(job.name)) throw new Error(`Duplicate job name: ${job.name}`);
     names.add(job.name);
     return { job, schedule: parse(job) };
   });
@@ -81,13 +81,13 @@ export function createScheduler(
     try {
       await job.run(interrupt ? AbortSignal.any([signal, interrupt]) : signal);
     } catch (error) {
-      logger.error("job 執行失敗", { job: job.name, error });
+      logger.error("Job failed", { job: job.name, error });
     }
   }
 
   return {
     async start() {
-      if (current) throw new Error("排程器已經啟動");
+      if (current) throw new Error("The scheduler has already started");
       current = new AbortController();
       for (const { job, schedule } of scheduled) arm(job, schedule, current);
     },
@@ -116,13 +116,13 @@ export function createScheduler(
 
 function parse({ name, cron, timezone = "UTC" }: Job): Cron {
   const fail = (cause?: unknown) =>
-    new Error(`job「${name}」的排程無效：${cron}（${timezone}）`, { cause });
+    new Error(`Invalid schedule for the job "${name}": ${cron} (${timezone})`, { cause });
   // croner also accepts a date string for a single run. Only cron expressions are allowed here.
   if (!cron.startsWith("@") && cron.trim().split(/\s+/).length !== 5) throw fail();
   try {
     const schedule = new Cron(cron, { mode: "5-part", timezone });
     // croner reports a bad time zone only when it computes a time. null means it never fires.
-    if (schedule.nextRun() === null) throw new Error("永遠不會觸發");
+    if (schedule.nextRun() === null) throw new Error("It never runs");
     return schedule;
   } catch (cause) {
     throw fail(cause);

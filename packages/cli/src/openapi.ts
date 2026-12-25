@@ -12,7 +12,7 @@ const writer = script(import.meta.url.endsWith(".ts") ? ".ts" : ".js");
  */
 export async function generate(entry: string, { check = false } = {}): Promise<number> {
   if (!(await Bun.file(entry).exists())) {
-    console.error(`找不到 ${entry}`);
+    console.error(`Can't find ${entry}`);
     return 1;
   }
   const child = Bun.spawn([process.execPath, writer, entry, check ? "check" : "write"], {

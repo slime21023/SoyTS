@@ -86,25 +86,25 @@ export function checkHandshake(request: Request, origins: "*" | readonly string[
   const { headers, method, url } = request;
   if (method !== "GET" || !isWebSocketRequest(request)) {
     throw new HttpError(426, {
-      detail: "這個路徑只接受 WebSocket",
+      detail: "This path accepts only WebSocket",
       headers: { upgrade: "websocket", connection: "Upgrade" },
     });
   }
   if (headers.get("sec-websocket-version") !== "13") {
     throw new HttpError(426, {
-      detail: "只支援 WebSocket 第 13 版",
+      detail: "Only WebSocket version 13 is supported",
       headers: { upgrade: "websocket", connection: "Upgrade", "sec-websocket-version": "13" },
     });
   }
   if (!/^[A-Za-z\d+/]{22}==$/.test(headers.get("sec-websocket-key") ?? "")) {
-    throw new HttpError(400, { detail: "Sec-WebSocket-Key 不合法" });
+    throw new HttpError(400, { detail: "Invalid Sec-WebSocket-Key" });
   }
   const origin = headers.get("origin");
   // Without an Origin, the client isn't a browser. A guard checks who it is.
   if (origin === null || origins === "*" || origins.includes(origin)) return;
   // Compare only the host, because the protocol can be wrong behind a proxy.
   if (URL.canParse(origin) && new URL(origin).host === new URL(url).host) return;
-  throw new HttpError(403, { detail: "不允許從這個網站連線" });
+  throw new HttpError(403, { detail: "Connections from this origin aren't allowed" });
 }
 
 /**
@@ -170,11 +170,11 @@ export function openSocket(transport: Transport, session: Session): Receiver {
     // The other side's answer to the close can't be read while receiving is paused.
     if (paused) transport.resume?.();
     transport.close(code, reason);
-    leave("連線已經關閉");
+    leave("The connection has closed");
   };
   const stop = () => {
     end();
-    abort(new Error("服務正在關閉"));
+    abort(new Error("The service is shutting down"));
   };
 
   const socket: Socket = {
@@ -186,10 +186,10 @@ export function openSocket(transport: Transport, session: Session): Receiver {
     },
     close(code = 1000, reason = "") {
       if (code !== 1000 && !(Number.isInteger(code) && code >= 3000 && code <= 4999)) {
-        throw new RangeError(`WebSocket 的關閉代碼要是 1000 或 3000 到 4999：${code}`);
+        throw new RangeError(`A WebSocket close code must be 1000 or from 3000 to 4999: ${code}`);
       }
       if (new TextEncoder().encode(reason).byteLength > 123) {
-        throw new RangeError("WebSocket 的關閉原因最多 123 位元組");
+        throw new RangeError("A WebSocket close reason can have at most 123 bytes");
       }
       close(code, reason);
     },
@@ -222,7 +222,8 @@ export function openSocket(transport: Transport, session: Session): Receiver {
       const refused =
         error instanceof ValidationError || (error instanceof HttpError && error.status < 500);
       // A failure after an abort is most likely caused by c.signal.
-      if (!refused && !signal.aborted) logger.error("WebSocket 處理失敗", { error, requestId });
+      if (!refused && !signal.aborted)
+        logger.error("WebSocket handler failed", { error, requestId });
       close(refused ? 1008 : shutdown?.aborted ? 1001 : 1011);
     }
   };
@@ -250,13 +251,13 @@ export function openSocket(transport: Transport, session: Session): Receiver {
       transport.pause();
     },
     closed: () => {
-      if (!gone) leave("用戶端已經離線");
+      if (!gone) leave("The client disconnected");
     },
   };
 }
 
 export function assertSocketLimits({ maxMessageBytes = 1 }: SocketLimits): void {
   if (!(maxMessageBytes >= 1 && maxMessageBytes <= maxSocketBytes)) {
-    throw new RangeError(`maxMessageBytes 要是 1 到 ${maxSocketBytes}：${maxMessageBytes}`);
+    throw new RangeError(`maxMessageBytes must be from 1 to ${maxSocketBytes}: ${maxMessageBytes}`);
   }
 }

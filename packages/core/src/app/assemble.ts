@@ -39,7 +39,7 @@ export type Resolve = (
 
 /** "/" means the prefix itself, and "" is the prefix of the whole site. */
 function join(prefix: string, path: string): string {
-  if (path[0] !== "/") throw new SyntaxError(`"${path}" 必須以 "/" 開頭`);
+  if (path[0] !== "/") throw new SyntaxError(`"${path}" must start with "/"`);
   return path === "/" ? prefix : prefix + path;
 }
 
@@ -93,9 +93,9 @@ export function assemble(
   const addGroup = (group: Group<never>, prefix: string, inherited: readonly AnyStep[]) => {
     const path = join(prefix, group.prefix);
     const { segs, wild } = path ? parsePattern(path) : { segs: [], wild: false };
-    if (wild || path.endsWith("/")) throw new SyntaxError(`group 前綴 "${path}" 不合法`);
+    if (wild || path.endsWith("/")) throw new SyntaxError(`Invalid group prefix "${path}"`);
     if (groups.some((g) => JSON.stringify(g.prefix) === JSON.stringify(segs))) {
-      throw new SyntaxError(`前綴 "${path || "/"}" 被宣告了兩次`);
+      throw new SyntaxError(`The prefix "${path || "/"}" is declared twice`);
     }
     const steps = [...inherited, ...group.steps];
     assertCorsFirst(path || "/", steps);
@@ -138,7 +138,7 @@ export function assemble(
       },
     });
     if (path === undefined) {
-      const error = new HttpError(400, { detail: "網址路徑的寫法不合法" });
+      const error = new HttpError(400, { detail: "Invalid URL path" });
       return { endpoint: reject(siteSteps, error), params: {} };
     }
     const found = dispatch(match, methods, method, path);

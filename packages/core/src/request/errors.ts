@@ -45,10 +45,10 @@ export class ValidationError extends Error {
   declare readonly issues: readonly ValidationIssue[];
 
   constructor(issues: readonly ValidationIssue[]) {
-    const fields = [...new Set(issues.map(({ path }) => path.join(".") || "(整筆資料)"))];
+    const fields = [...new Set(issues.map(({ path }) => path.join(".") || "(the whole value)"))];
     // List only the names of the fields. A library's message can contain the value, such as a
     // password from the configuration.
-    super(`資料不符合格式：${fields.join("、")}`);
+    super(`Data doesn't match the schema: ${fields.join(", ")}`);
     // Not enumerable, so that printing an uncaught exception doesn't print the contents.
     Object.defineProperty(this, "issues", { value: issues });
   }
@@ -73,10 +73,12 @@ export class HttpError extends Error {
     const headers = new Headers(options.headers);
     const redirect = redirects.includes(status);
     if (!redirect && (!Number.isInteger(status) || status < 400 || status > 599)) {
-      throw new RangeError(`HttpError 的狀態碼要在 400 到 599 之間，或是轉址：${status}`);
+      throw new RangeError(
+        `The status of an HttpError must be from 400 to 599 or a redirect: ${status}`,
+      );
     }
     if (redirect && !headers.has("location")) {
-      throw new TypeError(`HttpError ${status} 要附上 location header`);
+      throw new TypeError(`An HttpError with the status ${status} needs a location header`);
     }
     super(options.detail ?? titles[status] ?? "Error", { cause: options.cause });
     this.status = status;
@@ -118,7 +120,7 @@ function toHttpError(error: unknown): HttpError {
   if (error instanceof HttpError) return error;
   if (error instanceof ValidationError) {
     return new HttpError(422, {
-      detail: "資料不符合格式",
+      detail: "Data doesn't match the schema",
       extensions: { errors: error.issues },
     });
   }

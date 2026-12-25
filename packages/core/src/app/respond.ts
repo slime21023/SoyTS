@@ -33,12 +33,12 @@ export async function respond(
       error,
       requestId: getRequestId(request),
       method: request.method,
-      path: path ?? "(不合法)",
+      path: path ?? "(invalid)",
     });
   setExchange(request, {
     shutdown,
     abort,
-    logError: (error) => logError("回應傳送失敗", error),
+    logError: (error) => logError("Failed to send response", error),
   });
 
   const c = {
@@ -67,7 +67,8 @@ export async function respond(
     response = await until(() => run(chain, c), deadline, { yieldFirst: true });
     failure = chain.failure;
     if (response instanceof SocketResponse) {
-      if (!upgrade) throw new HttpError(501, { detail: "這個平台還不支援 WebSocket" });
+      if (!upgrade)
+        throw new HttpError(501, { detail: "This platform doesn't support WebSocket yet" });
       const { requestId } = c;
       const session = { ...response.session, signal, abort, shutdown, logger, requestId };
       return upgrade({
@@ -85,7 +86,7 @@ export async function respond(
   // A 4xx is the client's problem, so it isn't logged. A failure after the client disconnected
   // isn't the server's fault either.
   if (failure && response.status >= 500 && !clientGone(signal)) {
-    logError("請求處理失敗", failure.error);
+    logError("Request failed", failure.error);
   }
   if (request.method !== "HEAD") return response;
   // HEAD has no body. Cancel the stream, or its source would never stop.

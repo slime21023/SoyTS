@@ -3,13 +3,13 @@ import { parseArgs } from "node:util";
 import { dev } from "./dev.ts";
 import { generate } from "./openapi.ts";
 
-const usage = `用法：
+const usage = `Usage:
   soyts build <entry> [--outfile <path>] [--openapi <entry>]
-      編成 AOT 執行檔，預設輸出 dist/app
+      Build an AOT executable. The default output is dist/app
   soyts dev <entry> [--openapi <entry>]
-      型別檢查後執行，存檔就重啟
+      Check types, run the entry, and restart when a file changes
   soyts openapi <entry> [--check]
-      執行 entry，把 default export 寫成同名的 .json。--check 只檢查檔案是否最新
+      Run the entry and write its default export to a .json file of the same name. With --check, only check that the file is up to date
   soyts --help
   soyts --version`;
 
@@ -94,10 +94,10 @@ async function build({ entry, outfile, openapi }: BuildCommand): Promise<number>
   if (fatal) {
     // Bun writes the executable even with warnings. Delete it so that nobody uses it.
     await Promise.all(result.outputs.map((output) => rm(output.path, { force: true })));
-    console.error("建置失敗：執行檔不可在執行期動態載入程式碼");
+    console.error("Build failed: an executable can't load code dynamically at runtime");
     return 1;
   }
-  for (const output of result.outputs) console.log(`已編譯 ${output.path}`);
+  for (const output of result.outputs) console.log(`Built ${output.path}`);
   return 0;
 }
 

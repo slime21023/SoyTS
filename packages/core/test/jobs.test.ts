@@ -40,9 +40,9 @@ function setup(run: (signal: AbortSignal) => Promise<void>, options: Partial<Ser
     name: "job",
     cron: "* * * * *",
     async run(signal) {
-      calls.push("job 開始");
+      calls.push("job started");
       await run(signal);
-      calls.push("job 結束");
+      calls.push("job finished");
     },
   };
   const db = {
@@ -55,7 +55,7 @@ function setup(run: (signal: AbortSignal) => Promise<void>, options: Partial<Ser
 }
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-test("關閉時等執行中的 job，元件最後才關閉", async () => {
+test("shutdown waits for running jobs and stops the parts last", async () => {
   const { calls, signal } = setup(() => sleep(3 * second));
   await advance(11 * second);
   signal();
@@ -63,15 +63,15 @@ test("關閉時等執行中的 job，元件最後才關閉", async () => {
   expect(calls).toEqual([
     "start:db",
     "start:server",
-    "job 開始",
+    "job started",
     "stop:server",
-    "job 結束",
+    "job finished",
     "stop:db",
     "exit:0",
   ]);
 });
 
-test("收到訊號後不再觸發，包含 delay 期間", async () => {
+test("no jobs start after a signal, not even during the delay", async () => {
   const { calls, signal } = setup(async () => {}, { shutdownDelayMs: 5 * second });
   await advance(8 * second);
   signal();
@@ -79,7 +79,7 @@ test("收到訊號後不再觸發，包含 delay 期間", async () => {
   expect(calls).toEqual(["start:db", "start:server", "stop:server", "stop:db", "exit:0"]);
 });
 
-test("跑太久的 job 在期限前中止，還有時間收尾和關閉元件", async () => {
+test("a long job is aborted before the deadline, with time to clean up and stop the parts", async () => {
   const { calls, signal } = setup(async (signal) => {
     await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
     await sleep(second);
@@ -87,24 +87,24 @@ test("跑太久的 job 在期限前中止，還有時間收尾和關閉元件", 
   await advance(11 * second);
   signal();
   await advance(5 * second);
-  expect(calls).not.toContain("job 結束");
+  expect(calls).not.toContain("job finished");
   await advance(5 * second);
-  expect(calls.slice(-3)).toEqual(["job 結束", "stop:db", "exit:0"]);
+  expect(calls.slice(-3)).toEqual(["job finished", "stop:db", "exit:0"]);
 });
 
-test("不理會 signal 的 job 用完期限，代碼 1", async () => {
+test("a job that ignores the signal uses up the time and exits with 1", async () => {
   const { calls, signal } = setup(() => new Promise(() => {}));
   await advance(11 * second);
   signal();
   await advance(9 * second);
-  expect(calls.slice(-3)).toEqual(["stop:db", "關閉失敗", "exit:1"]);
+  expect(calls.slice(-3)).toEqual(["stop:db", "Shutdown failed", "exit:1"]);
 });
 
 test.each([
-  ["cron 寫錯", [{ name: "a", cron: "61 * * * *", run: async () => {} }]],
-  ["名稱重複", ["a", "a"].map((name) => ({ name, cron: "@daily", run: async () => {} }))],
-])("%s時不啟動任何元件", async (_name, jobs) => {
+  ["an invalid cron expression", [{ name: "a", cron: "61 * * * *", run: async () => {} }]],
+  ["a duplicate name", ["a", "a"].map((name) => ({ name, cron: "@daily", run: async () => {} }))],
+])("starts no parts: %s", async (_name, jobs) => {
   const { calls } = setup(async () => {}, { jobs });
   await advance(second);
-  expect(calls).toEqual(["啟動失敗", "exit:1"]);
+  expect(calls).toEqual(["Startup failed", "exit:1"]);
 });

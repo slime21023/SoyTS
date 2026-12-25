@@ -9,14 +9,14 @@ import { createOrder, orderRoutes } from "../src/orders.ts";
 const ann: User = { id: "u1", name: "ann", role: "user", passwordHash: "" };
 const given = { user: ann };
 
-test("handler 與 guard 是函式，直接呼叫", async () => {
+test("handlers and guards are functions that a test can call", async () => {
   const tx = { insert: async (order) => ({ id: "1", status: "open", ...order }) } as Tx;
   const response = await createOrder({ user: ann, tx, body: { item: "tea", quantity: 1 } });
   expect(response.status).toBe(201);
   expect(() => requireAdmin({ user: ann })).toThrow();
 });
 
-test("wrap 在後面失敗時 rollback", async () => {
+test("the wrap rolls back when a later step fails", async () => {
   const log: string[] = [];
   const tx = { commit: async () => log.push("commit"), rollback: async () => log.push("rollback") };
   const db = { begin: async () => tx } as unknown as Database;
@@ -26,7 +26,7 @@ test("wrap 在後面失敗時 rollback", async () => {
   expect(log).toEqual(["rollback"]);
 });
 
-test("單一路由：驗證、步驟與錯誤轉換一起執行", async () => {
+test("a single route runs with validation, steps, and error handling", async () => {
   const { create, show, cancel } = orderRoutes(memoryDatabase([]));
   expect((await send(create, { given, body: { item: "", quantity: 1 } })).status).toBe(422);
   expect((await send(create, { given, body: { item: "tea", quantity: 1 } })).status).toBe(201);

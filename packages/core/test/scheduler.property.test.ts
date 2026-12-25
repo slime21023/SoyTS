@@ -24,7 +24,7 @@ const command = fc.oneof(
   { weight: 1, arbitrary: fc.constant("stopTimeout" as const) },
 );
 
-test("任意啟動、關閉與經過時間，job 都不重疊、不漏跑，關閉後不觸發", async () => {
+test("for any start, stop, and passing of time, jobs never overlap, never miss a run, and never start after a stop", async () => {
   const seen = { ran: 0, skipped: 0, restartedWhileBusy: 0 };
   await fc.assert(
     fc.asyncProperty(fc.array(command, { minLength: 10, maxLength: 30 }), async (commands) => {
@@ -64,7 +64,7 @@ test("任意啟動、關閉與經過時間，job 都不重疊、不漏跑，關�
         );
         up = false;
         const busy = finish !== undefined;
-        if (timeout) deadline.abort(new Error("逾時"));
+        if (timeout) deadline.abort(new Error("timed out"));
         else finish?.();
         const outcome = await stopping;
         // If no job is running, either the deadline or completion can come first.
@@ -83,7 +83,7 @@ test("任意啟動、關閉與經過時間，job 都不重疊、不漏跑，關�
         } else if (name === "finish") finish?.();
         else if (name !== "start" && up) await stop(name === "stopTimeout");
         await flush();
-        assert.ok(!overlapped, "job 重疊執行");
+        assert.ok(!overlapped, "Job runs overlapped");
         assert.equal(runs, expected);
       }
       seen.ran += runs;

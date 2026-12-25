@@ -35,10 +35,13 @@ const described = new WeakMap<object, SecuritySchemes>();
  */
 export function describeSecurity<G extends Guard<never>>(guard: G, schemes: SecuritySchemes): G {
   const names = Object.keys(schemes);
-  if (names.length === 0) throw new TypeError("describeSecurity 至少要有一種登入方式");
+  if (names.length === 0)
+    throw new TypeError("describeSecurity needs at least one security scheme");
   for (const name of names) {
     if (!/^[\w.-]+$/.test(name)) {
-      throw new TypeError(`登入方式的名稱 "${name}" 只能用英文、數字和 . _ -`);
+      throw new TypeError(
+        `The security scheme name "${name}" can contain only letters, digits, and . _ -`,
+      );
     }
   }
   described.set(guard, schemes);

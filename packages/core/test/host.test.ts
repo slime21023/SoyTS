@@ -34,7 +34,7 @@ const db = (calls: string[]): Lifecycle => ({
 });
 const stuck: Lifecycle = { start: () => new Promise(() => {}) };
 
-test("啟動、收到訊號、反向關閉", async () => {
+test("starts, gets a signal, and stops in reverse", async () => {
   const f = fake();
   await runOn(f.host, () => ({ app, port: 1, parts: [db(f.calls)] }), f);
   f.signal();
@@ -42,30 +42,30 @@ test("啟動、收到訊號、反向關閉", async () => {
   expect(f.calls).toEqual([
     "start:db",
     "start:server",
-    "info:服務已啟動",
+    "info:Service started",
     "stop:server",
     "stop:db",
     "exit:0",
   ]);
 });
-test("設定錯誤寫進 logger，代碼 1", async () => {
+test("a configuration error is logged and exits with 1", async () => {
   const f = fake();
   const define: DefineService = async () => {
     throw new Error("PORT");
   };
   await runOn(f.host, define, f);
-  expect(f.calls).toEqual(["error:啟動失敗", "exit:1"]);
+  expect(f.calls).toEqual(["error:Startup failed", "exit:1"]);
 });
-test("啟動逾時會清理，代碼 1", async () => {
+test("a startup timeout cleans up and exits with 1", async () => {
   const f = fake();
   const fast = {
     start: (s: AbortSignal) =>
       new Promise<void>((_, r) => s.addEventListener("abort", () => r(s.reason))),
   };
   await runOn(f.host, () => ({ app, port: 1, parts: [db(f.calls), fast], startTimeoutMs: 10 }), f);
-  expect(f.calls).toEqual(["start:db", "stop:db", "error:啟動失敗", "exit:1"]);
+  expect(f.calls).toEqual(["start:db", "stop:db", "error:Startup failed", "exit:1"]);
 });
-test("啟動期間收到訊號不等 delay", async () => {
+test("a signal during startup doesn't wait for the delay", async () => {
   const f = fake();
   const begin = performance.now();
   const running = runOn(
@@ -86,9 +86,9 @@ test("啟動期間收到訊號不等 delay", async () => {
   expect(performance.now() - begin).toBeLessThan(1_000);
   expect(f.calls).toContain("stop:db");
   expect(f.calls).not.toContain("start:server");
-  expect(f.calls).toContain("warn:啟動沒有完成");
+  expect(f.calls).toContain("warn:Startup was interrupted");
 });
-test("define 期間收到訊號，不啟動任何元件", async () => {
+test("a signal during define starts no parts", async () => {
   const f = fake();
   const running = runOn(
     f.host,
@@ -102,7 +102,7 @@ test("define 期間收到訊號，不啟動任何元件", async () => {
   await running;
   expect(f.calls).toEqual(["exit:0"]);
 });
-test("服務中收到訊號先等 delay，第二次訊號立刻結束", async () => {
+test("a signal while serving waits for the delay, and a second one exits at once", async () => {
   const f = fake();
   await runOn(f.host, () => ({ app, port: 1, shutdownDelayMs: 1_000 }), f);
   f.signal();
@@ -111,7 +111,7 @@ test("服務中收到訊號先等 delay，第二次訊號立刻結束", async ()
   f.signal();
   expect(await f.exited).toBe(1);
 });
-test("bestEffortStop 逾時只記警告", async () => {
+test("bestEffortStop only logs a warning after a timeout", async () => {
   const f = fake();
   const part = bestEffortStop(
     { stop: () => new Promise(() => {}) },
@@ -120,9 +120,9 @@ test("bestEffortStop 逾時只記警告", async () => {
   await runOn(f.host, () => ({ app, port: 1, parts: [part] }), f);
   f.signal();
   expect(await f.exited).toBe(0);
-  expect(f.calls).toContain("warn:元件沒有正常關閉");
+  expect(f.calls).toContain("warn:A part didn't stop cleanly");
 });
-test("連線沒有自己結束時，在期限前切斷，元件仍會關閉，代碼 0", async () => {
+test("connections that don't end are cut before the deadline, parts still stop, and it exits with 0", async () => {
   const f = fake();
   const host: Host = {
     ...f.host,
@@ -136,5 +136,9 @@ test("連線沒有自己結束時，在期限前切斷，元件仍會關閉，�
   await runOn(host, define, f);
   f.signal();
   expect(await f.exited).toBe(0);
-  expect(f.calls.slice(-3)).toEqual(["warn:關閉時切斷了還沒結束的連線", "stop:db", "exit:0"]);
+  expect(f.calls.slice(-3)).toEqual([
+    "warn:Shutdown cut connections that hadn't finished",
+    "stop:db",
+    "exit:0",
+  ]);
 });
