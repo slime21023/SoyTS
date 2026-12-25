@@ -34,7 +34,22 @@ Kubernetes 移除流量是非同步的，收到 `SIGTERM` 時可能還有請求�
 每個啟用排程器的副本都會執行一次。
 
 - 範例用 `RUN_JOBS=false` 關閉排程器。建議另外部署一個單一副本跑排程，其他副本關閉。
-- 即使只有一個副本，滾動更新時新舊兩個也可能同時執行。**不能重複的工作要由 job 自己取鎖。**
+- 即使只有一個副本，滾動更新時新舊兩個也可能同時執行。**不能重複的工作要由 job 自己確認這個時間點還沒有人做過。**
+
+只取鎖不夠。各副本觸發的時間差幾毫秒，工作很短時，前一個已經放開鎖，下一個又會再做一次。要在共用的儲存空間記下時間點，搶到的才執行。以 SQL 為例，`(job, slot)` 是主鍵：
+
+```ts
+async run() {
+  const slot = new Date(Math.floor(Date.now() / 60_000) * 60_000); // cron 最小單位是分鐘
+  const claimed = await db.query(
+    "INSERT INTO job_runs (job, slot) VALUES ('daily-report', $1) ON CONFLICT DO NOTHING",
+    [slot],
+  );
+  if (claimed.rowCount === 1) await sendReport();
+}
+```
+
+搶到之後才失敗的工作不會由其他副本補做。
 
 ## 放在代理後面
 

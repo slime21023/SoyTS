@@ -88,6 +88,7 @@ const transactionOn = (db: Database) =>
 - 後面丟出的錯誤會原樣往外傳。`next()` 只能呼叫一次。
 - 宣告 `wrap<{ tx: Tx }>` 就要呼叫 `next({ tx })`。需要前面的資料時寫第二個型別參數：`wrap<void, Base & { user: User }>`。
 - **handler 回傳 4xx 的 `Response` 不算例外**，上例會 commit。表示失敗一律丟出錯誤。
+- **逾時會讓 `next()` 丟出錯誤，但 handler 不會停下來。** 這時交易已經 rollback，handler 之後的寫入不可以再送出去。`tx` 結束後再使用要丟出錯誤，postgres.js 和 Kysely 已經如此。node-postgres（`pg`）和架在它上面的 Drizzle 不會：連線已經還給連線池，寫入會直接生效，或混進別的請求的交易。用它們時，失敗就以 `client.release(true)` 關掉連線，或在每次寫入前呼叫 `c.signal.throwIfAborted()`。
 - 記 log 的 `wrap` 要用 `try` / `catch`，否則記不到丟出來的 401、404。`requestLog` 已經處理。
 - `wrap` 把錯誤轉成 5xx 回應時，`createApp` 仍會把原本的錯誤寫進 log，不必自己記。
 

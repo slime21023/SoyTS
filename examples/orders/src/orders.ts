@@ -73,8 +73,8 @@ export function orderRoutes(db: Database) {
   };
 }
 
-export function createOrder(c: { user: User; tx: Tx; body: v.InferOutput<typeof NewOrder> }) {
-  const order = c.tx.insert({ userId: c.user.id, ...c.body });
+export async function createOrder(c: { user: User; tx: Tx; body: v.InferOutput<typeof NewOrder> }) {
+  const order = await c.tx.insert({ userId: c.user.id, ...c.body });
   return reply(201, order);
 }
 
@@ -89,16 +89,17 @@ export async function importOrders(c: {
     const comma = line.lastIndexOf(",");
     return { item: line.slice(0, comma).trim(), quantity: Number(line.slice(comma + 1)) };
   });
-  const orders = (await validate(v.array(NewOrder), rows)).map((order) =>
-    c.tx.insert({ userId: c.user.id, ...order }),
-  );
+  const orders: Order[] = [];
+  for (const order of await validate(v.array(NewOrder), rows)) {
+    orders.push(await c.tx.insert({ userId: c.user.id, ...order }));
+  }
   return reply(201, orders);
 }
 
-function cancelOrder(c: { order: Order; tx: Tx }) {
+async function cancelOrder(c: { order: Order; tx: Tx }) {
   if (c.order.status !== "open") {
     const extensions = { currentStatus: c.order.status };
     throw new HttpError(409, { detail: "訂單已經取消", extensions });
   }
-  return reply(200, c.tx.cancel(c.order.id));
+  return reply(200, await c.tx.cancel(c.order.id));
 }

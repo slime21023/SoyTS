@@ -8,9 +8,9 @@ import { createOrder, orderRoutes } from "../src/orders.ts";
 const ann: User = { id: "u1", name: "ann", role: "user", passwordHash: "" };
 const given = { user: ann };
 
-test("handler 與 guard 是函式，直接呼叫", () => {
-  const tx = { insert: (order) => ({ id: "1", status: "open", ...order }) } as Tx;
-  const response = createOrder({ user: ann, tx, body: { item: "tea", quantity: 1 } });
+test("handler 與 guard 是函式，直接呼叫", async () => {
+  const tx = { insert: async (order) => ({ id: "1", status: "open", ...order }) } as Tx;
+  const response = await createOrder({ user: ann, tx, body: { item: "tea", quantity: 1 } });
   expect(response.status).toBe(201);
   expect(() => requireAdmin({ user: ann })).toThrow();
 });
