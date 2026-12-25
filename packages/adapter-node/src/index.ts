@@ -7,26 +7,27 @@ import {
 import type { AddressInfo, Socket as NetSocket } from "node:net";
 import { type Duplex, Readable } from "node:stream";
 import {
-  type Accept,
   type App,
   type DefineService,
   HttpError,
-  isLogged,
-  maxSocketBytes,
   type RunOptions,
+  toProblemResponse,
+} from "@soyts/core";
+import {
+  type Accept,
+  type Host,
+  isLogged,
+  isValidHost,
+  maxSocketBytes,
+  runOn,
   type ServeOptions,
   type Server,
-  setClientAddress,
-  setShutdownSignal,
-  setUpgrade,
-  toProblemResponse,
+  serve,
+  serverUrl,
   type Upgrade,
-} from "@soyts/core";
-import { type Host, runOn } from "@soyts/core/host";
+  unsupportedMethods,
+} from "@soyts/core/host";
 import { type WebSocket, WebSocketServer } from "ws";
-
-// 主機名稱或 [IPv6]，可以帶 port。其他字元可能改變組出來的網址路徑。
-const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
 
 /**
  * 組出請求的完整網址。Host 或請求路徑不可信任時回傳 undefined。
@@ -35,7 +36,7 @@ const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
 function requestUrl(incoming: IncomingMessage): string | undefined {
   const host = incoming.headers.host ?? "localhost";
   const target = incoming.url ?? "/";
-  if (!validHost.test(host) || !target.startsWith("/") || target.includes("\\")) return undefined;
+  if (!isValidHost(host) || !target.startsWith("/") || target.includes("\\")) return undefined;
   const url = `http://${host}${target}`;
   return URL.canParse(url) ? url : undefined;
 }
@@ -117,13 +118,6 @@ function discardBody(incoming: IncomingMessage): void {
   incoming.resume();
 }
 
-/** 監聽所有介面時，回報可以直接連線的 localhost。 */
-function serverUrl(hostname: string | undefined, port: number): URL {
-  const all = hostname === undefined || hostname === "0.0.0.0" || hostname === "::";
-  const host = all ? "localhost" : hostname.includes(":") ? `[${hostname}]` : hostname;
-  return new URL(`http://${host}:${port}/`);
-}
-
 /** 每隔這麼久送一次 ping。上一次沒有回覆就當成已經斷線。 */
 const pingMs = 15_000;
 // 沒送出的資料少於這個大小時，不必等用戶端收下。
@@ -171,9 +165,6 @@ function serveSocket(ws: WebSocket, accept: Accept): void {
   });
 }
 
-// Request 不接受這些方法。
-const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
-
 // Request 被回收後 signal 就不會再中止，回應還在串流時會收不到斷線，所以留到連線結束。
 const requests = new WeakMap<IncomingMessage, Request>();
 
@@ -193,12 +184,13 @@ export function createServer(app: App, options: ServeOptions): Server {
     if (url === undefined) return toProblemResponse(new HttpError(400));
     const request = toRequest(incoming, url, signal);
     requests.set(incoming, request);
-    const address = incoming.socket.remoteAddress;
-    if (address !== undefined) setClientAddress(request, address);
-    setShutdownSignal(request, closing.signal);
-    if (upgrade) setUpgrade(request, upgrade);
+    const connection = {
+      clientAddress: incoming.socket.remoteAddress,
+      shutdown: closing.signal,
+      upgrade,
+    };
     try {
-      return await app.fetch(request);
+      return await serve(app, request, connection);
     } catch (error) {
       if (!signal.aborted) logger.error("請求處理失敗", { error, method: request.method });
       return toProblemResponse(error);

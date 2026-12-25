@@ -55,19 +55,8 @@ export interface Accept {
   open(transport: Transport): Receiver;
 }
 
-/** 把請求升級成 WebSocket，回傳 app.fetch 的結果。做不到就丟出錯誤。 */
+/** 把請求升級成 WebSocket，回傳 app.serve 的結果。做不到就丟出錯誤。 */
 export type Upgrade = (accept: Accept) => Response;
-
-const upgrades = new WeakMap<Request, Upgrade>();
-
-/** 給 adapter 使用，只有帶 `Upgrade: websocket` 的請求需要。 */
-export function setUpgrade(request: Request, upgrade: Upgrade): void {
-  upgrades.set(request, upgrade);
-}
-
-export function getUpgrade(request: Request): Upgrade | undefined {
-  return upgrades.get(request);
-}
 
 export function isWebSocketRequest(request: Request): boolean {
   return request.headers.get("upgrade")?.toLowerCase() === "websocket";

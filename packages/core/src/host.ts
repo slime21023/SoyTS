@@ -4,8 +4,26 @@ import type { Logger } from "./logger.ts";
 import { createScheduler, type Job } from "./scheduler.ts";
 import type { ServeOptions, Server } from "./server.ts";
 
+// 寫 adapter 需要的都從這裡匯出，寫 app 的人不會看到。
+export { type Connection, serve } from "./connection.ts";
 export { type StartOptions, startAll } from "./lifecycle.ts";
 export { createScheduler, type SchedulerOptions } from "./scheduler.ts";
+export {
+  isValidHost,
+  type ServeOptions,
+  type Server,
+  serverUrl,
+  unsupportedMethods,
+} from "./server.ts";
+export { isLogged } from "./shutdown.ts";
+export {
+  type Accept,
+  isWebSocketRequest,
+  maxSocketBytes,
+  type Receiver,
+  type Transport,
+  type Upgrade,
+} from "./socket.ts";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 

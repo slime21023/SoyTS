@@ -1,5 +1,6 @@
 import { waitUntil } from "cloudflare:workers";
-import { type Accept, type App, setClientAddress, setUpgrade } from "@soyts/core";
+import type { App } from "@soyts/core";
+import { type Accept, isWebSocketRequest, serve } from "@soyts/core/host";
 
 // 只宣告用到的部分。安裝 @cloudflare/workers-types 會和其他運行時的全域型別衝突。
 interface WorkersSocket extends WebSocket {
@@ -44,13 +45,12 @@ function upgrade(request: Request, { headers, open }: Accept): Response {
 
 /** 回傳 Worker 或 Durable Object 的 `fetch`。 */
 export function createFetch(app: App): (request: Request) => Response | Promise<Response> {
-  return (request) => {
-    // 由 Cloudflare 填入，用戶端不能偽造。
-    const address = request.headers.get("cf-connecting-ip");
-    if (address !== null) setClientAddress(request, address);
-    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-      setUpgrade(request, (accept) => upgrade(request, accept));
-    }
-    return app.fetch(request);
-  };
+  return (request) =>
+    serve(app, request, {
+      // 由 Cloudflare 填入，用戶端不能偽造。
+      clientAddress: request.headers.get("cf-connecting-ip") ?? undefined,
+      // 平台不通知服務即將關閉。
+      shutdown: undefined,
+      upgrade: isWebSocketRequest(request) ? (accept) => upgrade(request, accept) : undefined,
+    });
 }

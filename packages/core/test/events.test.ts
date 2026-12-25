@@ -1,12 +1,6 @@
 import { expect, test } from "bun:test";
-import {
-  createApp,
-  events,
-  HttpError,
-  routes,
-  type StandardSchemaV1,
-  setShutdownSignal,
-} from "../src/index.ts";
+import { noConnection } from "../src/connection.ts";
+import { createApp, events, HttpError, routes, type StandardSchemaV1 } from "../src/index.ts";
 
 const { get } = routes();
 
@@ -151,9 +145,8 @@ test("服務開始關閉時只中止 SSE 的 c.signal，已經關閉時立刻結
     }),
   ]);
   const call = async (path: string) => {
-    const request = new Request(`http://localhost${path}`);
-    setShutdownSignal(request, shutdown.signal);
-    return app.fetch(request);
+    const connection = { ...noConnection, shutdown: shutdown.signal };
+    return app.serve(new Request(`http://localhost${path}`), connection);
   };
   const open = await call("/events");
   await call("/other");

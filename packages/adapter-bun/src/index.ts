@@ -1,20 +1,25 @@
 import {
-  type Accept,
   type App,
   type DefineService,
   HttpError,
+  type RunOptions,
+  toProblemResponse,
+} from "@soyts/core";
+import {
+  type Accept,
+  type Connection,
+  type Host,
+  isValidHost,
   isWebSocketRequest,
   maxSocketBytes,
   type Receiver,
-  type RunOptions,
+  runOn,
   type ServeOptions,
   type Server,
-  setClientAddress,
-  setShutdownSignal,
-  setUpgrade,
-  toProblemResponse,
-} from "@soyts/core";
-import { type Host, runOn } from "@soyts/core/host";
+  serve,
+  serverUrl,
+  unsupportedMethods,
+} from "@soyts/core/host";
 
 /**
  * body 沒讀完時，Bun 會一直占著連線，server.stop() 也就等不到結束。
@@ -31,24 +36,11 @@ function closeIfBodyUnread(request: Request, response: Response): Response {
   });
 }
 
-// 主機名稱或 [IPv6]，可以帶 port。其他字元可能改變組出來的網址路徑。
-const validHost = /^(\[[0-9a-fA-F:.]+\]|[\w.-]+)(:\d{1,5})?$/;
-
 /** Host 不合法時，Bun 給的 request.url 不是完整網址。 */
 function isValid(request: Request): boolean {
   const host = request.headers.get("host");
-  return (host === null || validHost.test(host)) && URL.canParse(request.url);
+  return (host === null || isValidHost(host)) && URL.canParse(request.url);
 }
-
-/** 監聽所有介面時，回報可以直接連線的 localhost。 */
-function serverUrl(hostname: string | undefined, port: number): URL {
-  const all = hostname === undefined || hostname === "0.0.0.0" || hostname === "::";
-  const host = all ? "localhost" : hostname.includes(":") ? `[${hostname}]` : hostname;
-  return new URL(`http://${host}:${port}/`);
-}
-
-// Request 不接受這些方法。
-const unsupportedMethods = new Set(["CONNECT", "TRACE", "TRACK"]);
 
 // 連線閒置超過這個秒數就關閉。
 const idleSeconds = 10;
@@ -57,7 +49,7 @@ const idleSeconds = 10;
 const socketIdleSeconds = 30;
 
 interface SocketData {
-  accept: Accept;
+  open: Accept["open"];
   receiver?: Receiver;
   /** 等緩衝區清空的 send()。 */
   waiting: (() => void)[];
@@ -76,7 +68,7 @@ const websocket: Bun.WebSocketHandler<SocketData> = {
   closeOnBackpressureLimit: true,
   open(ws) {
     ws.binaryType = "uint8array";
-    ws.data.receiver = ws.data.accept.open({
+    ws.data.receiver = ws.data.open({
       send(message) {
         // -1 代表已經排進緩衝區，但用戶端來不及收。
         if (ws.send(message) !== -1) return;
@@ -140,11 +132,11 @@ export function createServer(app: App, options: ServeOptions): Server {
   let server: Bun.Server<SocketData> | undefined;
 
   /** app 可能不是 createApp 建立的，錯誤在這裡也要接住。 */
-  async function respond(request: Request): Promise<Response> {
+  async function respond(request: Request, connection: Connection): Promise<Response> {
     if (unsupportedMethods.has(request.method)) return toProblemResponse(new HttpError(501));
     if (!isValid(request)) return toProblemResponse(new HttpError(400));
     try {
-      return await app.fetch(request);
+      return await serve(app, request, connection);
     } catch (error) {
       // 用戶端中斷造成的錯誤不是伺服器的問題。
       if (!request.signal.aborted) logger.error("請求處理失敗", { error, method: request.method });
@@ -170,20 +162,18 @@ export function createServer(app: App, options: ServeOptions): Server {
         fetch: async (request, self) => {
           // 否則執行超過閒置秒數的 handler 會被直接斷線。時限由 app 控制。
           self.timeout(request, 0);
-          const address = self.requestIP(request)?.address;
-          if (address !== undefined) setClientAddress(request, address);
-          setShutdownSignal(request, closing.signal);
           let upgraded = false;
-          if (isWebSocketRequest(request)) {
-            setUpgrade(request, (accept) => {
-              const { headers } = accept;
-              upgraded = self.upgrade(request, { headers, data: { accept, waiting: [] } });
-              if (!upgraded) throw new HttpError(400, { detail: "WebSocket 握手失敗" });
-              return new Response(null);
-            });
-          }
+          const upgrade = ({ headers, open }: Accept) => {
+            upgraded = self.upgrade(request, { headers, data: { open, waiting: [] } });
+            if (!upgraded) throw new HttpError(400, { detail: "WebSocket 握手失敗" });
+            return new Response(null);
+          };
           try {
-            const response = await respond(request);
+            const response = await respond(request, {
+              clientAddress: self.requestIP(request)?.address,
+              shutdown: closing.signal,
+              upgrade: isWebSocketRequest(request) ? upgrade : undefined,
+            });
             // 已經升級，Bun 規定不可以再回傳 Response。
             if (upgraded) return undefined as unknown as Response;
             return closeIfBodyUnread(request, response);

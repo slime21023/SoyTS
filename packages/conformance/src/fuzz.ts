@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { connect } from "node:net";
-import { type App, createApp, type Logger, routes, type Server } from "@soyts/core";
+import { type App, createApp, type Logger, routes } from "@soyts/core";
+import type { Server } from "@soyts/core/host";
 import * as fc from "fast-check";
 import type { Case, CreateServer } from "./index.ts";
 

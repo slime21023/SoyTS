@@ -13,11 +13,9 @@ import {
   HttpError,
   type Logger,
   routes,
-  type ServeOptions,
-  type Server,
   type StandardSchemaV1,
 } from "@soyts/core";
-import { runOn } from "@soyts/core/host";
+import { runOn, type ServeOptions, type Server } from "@soyts/core/host";
 import { fuzzCases } from "./fuzz.ts";
 import { socketCases } from "./socket.ts";
 

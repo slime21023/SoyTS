@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { noConnection } from "../src/connection.ts";
+import type { Transport, Upgrade } from "../src/host.ts";
 import {
   type Base,
   type Context,
@@ -9,9 +11,6 @@ import {
   routes,
   type Socket,
   type StandardSchemaV1,
-  setShutdownSignal,
-  setUpgrade,
-  type Transport,
   validate,
   wrap,
 } from "../src/index.ts";
@@ -194,7 +193,7 @@ test("來不及處理時暫停接收，處理完再繼續；不能暫停的平�
     ]);
     const request = new Request("http://localhost/", { headers: handshake });
     let deliver = (_message: string) => {};
-    setUpgrade(request, (accept) => {
+    const upgrade: Upgrade = (accept) => {
       const transport: Transport = {
         send: () => undefined,
         close: (code) => void calls.push(`close ${code}`),
@@ -205,8 +204,8 @@ test("來不及處理時暫停接收，處理完再繼續；不能暫停的平�
       };
       deliver = accept.open(transport).message;
       return new Response(null);
-    });
-    await app.fetch(request);
+    };
+    await app.serve(request, { ...noConnection, upgrade });
     for (let i = 0; i < 5; i++) deliver("123456789");
     expect(calls).toEqual([canPause ? "pause" : "close 1008"]);
     proceed.resolve();
@@ -236,11 +235,11 @@ test("步驟拒絕時不連線，wrap 看到的狀態碼是 101", async () => {
   ]);
   const request = new Request("http://localhost/", { headers: handshake });
   let requestId: string | null = null;
-  setUpgrade(request, ({ headers }) => {
+  const upgrade: Upgrade = ({ headers }) => {
     requestId = headers.get("x-request-id");
     return new Response("upgraded");
-  });
-  expect(await (await app.fetch(request)).text()).toBe("upgraded");
+  };
+  expect(await (await app.serve(request, { ...noConnection, upgrade })).text()).toBe("upgraded");
   expect(seen).toEqual([101]);
   expect(requestId).toBeTruthy();
 });
@@ -291,15 +290,14 @@ test("服務關閉時迴圈結束，handler 收尾後以 1001 關閉", async () 
     }),
   ]);
   const request = new Request("http://localhost/", { headers: handshake });
-  setShutdownSignal(request, shutdown.signal);
-  setUpgrade(request, (accept) => {
+  const upgrade: Upgrade = (accept) => {
     accept.open({
       send: (message) => void steps.push(String(message)) as undefined,
       close: (code) => closed.resolve([code, steps]),
     });
     return new Response(null);
-  });
-  await app.fetch(request);
+  };
+  await app.serve(request, { ...noConnection, shutdown: shutdown.signal, upgrade });
   await Bun.sleep(1);
   shutdown.abort();
   expect(await closed.promise).toEqual([1001, ["aborted true", "bye"]]);

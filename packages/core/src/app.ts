@@ -1,4 +1,4 @@
-import { getClientAddress, setClientAddress } from "./client-address.ts";
+import { type Connection, noConnection, plainAddress } from "./connection.ts";
 import type { Base } from "./context.ts";
 import { assertCorsFirst, assertNoCors } from "./cors.ts";
 import { HttpError, toProblemResponse } from "./errors.ts";
@@ -24,12 +24,17 @@ import { parsePattern } from "./router/pattern.ts";
 import { buildTries } from "./router/trie.ts";
 import type { Group, Item, Items, RequestSchemas, Route, RouteOptions } from "./routes.ts";
 import { type SecuritySchemes, securityOf } from "./security.ts";
-import { getShutdownSignal, setConnection } from "./shutdown.ts";
-import { getUpgrade, openSocket, SocketResponse } from "./socket.ts";
+import { setExchange } from "./shutdown.ts";
+import { openSocket, SocketResponse } from "./socket.ts";
 
 /** app 對外的進入點，只使用 Web 標準的 Request 與 Response。 */
 export interface App {
   fetch(request: Request): Response | Promise<Response>;
+  /**
+   * adapter 改呼叫這個，才有用戶端位址、關閉通知和 WebSocket。省略時 adapter 呼叫 fetch。
+   * 自己包裝 createApp 的結果時，兩個都要轉交。
+   */
+  serve?(request: Request, connection: Connection): Response | Promise<Response>;
 }
 
 /** 組裝後的一條路由，path 包含外層的前綴。 */
@@ -44,6 +49,7 @@ export interface RouteInfo {
 
 /** createApp 的結果。routes 用來產生文件，處理請求時用不到。 */
 export interface AssembledApp extends App {
+  serve(request: Request, connection: Connection): Promise<Response>;
   readonly routes: readonly RouteInfo[];
 }
 
@@ -189,79 +195,81 @@ export function createApp(
 
   return {
     routes: infos,
-    async fetch(original) {
-      const path = canonicalPath(pathOf(original.url));
-      // 比對要在建立 request 之前，才知道套用哪一組限制。
-      const { endpoint, params } = resolve(original.method, path);
-      const limits = { ...defaults, ...endpoint.limits };
-      const { request, signal, abort, deadline, clear } = limitRequest(original, limits);
-      const clientAddress = getClientAddress(original);
-      if (clientAddress !== undefined) setClientAddress(request, clientAddress);
-      const shutdown = getShutdownSignal(original);
-      // 不記完整網址，query string 常帶 token。
-      const logError = (message: string, error: unknown) =>
-        logger.error(message, {
-          error,
-          requestId: getRequestId(request),
-          method: request.method,
-          path: path ?? "(不合法)",
-        });
-      setConnection(request, {
-        shutdown,
-        abort,
-        logError: (error) => logError("回應傳送失敗", error),
-      });
-
-      const c = {
-        request,
-        params,
-        // 不用 request.signal：在 Node 上，Request 被回收後它就不會再中止。
-        signal,
-        route: endpoint.route,
-        requestId: getRequestId(request),
-        clientAddress,
-      };
-      // 宣告的長度已經超過就不必等 handler 去讀。
-      const precheck = () => {
-        if (Number(request.headers.get("content-length") ?? 0) > limits.maxBodyBytes) {
-          throw bodyTooLarge(limits.maxBodyBytes);
-        }
-      };
-
-      const { steps, handler } = endpoint;
-      const chain: Chain = { steps, handler, precheck, deadline };
-      let response: Response;
-      // 有值代表請求失敗過，包含已經被 wrap 轉成回應的錯誤。
-      let failure: Chain["failure"];
-      try {
-        // wrap 自己卡住時由這一層回應。
-        response = await until(() => run(chain, c), deadline, { yieldFirst: true });
-        failure = chain.failure;
-        if (response instanceof SocketResponse) {
-          const upgrade = getUpgrade(original);
-          if (!upgrade) throw new HttpError(501, { detail: "這個平台還不支援 WebSocket" });
-          const { requestId } = c;
-          const session = { ...response.session, signal, abort, shutdown, logger, requestId };
-          return upgrade({
-            headers: new Headers({ [requestIdHeader]: requestId }),
-            open: (transport) => openSocket(transport, session),
-          });
-        }
-        response = withDefaultHeaders(request, response);
-      } catch (error) {
-        response = withDefaultHeaders(request, toProblemResponse(error));
-        failure = { error };
-      } finally {
-        clear();
-      }
-      // 4xx 是用戶端的問題，不寫 log。用戶端先離線造成的失敗也不是伺服器的錯誤。
-      if (failure && response.status >= 500 && !clientGone(signal)) {
-        logError("請求處理失敗", failure.error);
-      }
-      if (request.method !== "HEAD") return response;
-      // HEAD 沒有 body，串流要取消，否則來源不會停。
-      response.body?.cancel().catch(() => {});
-      return new Response(null, response);
-    },
+    fetch: (request) => serve(request, noConnection),
+    serve,
   };
+
+  async function serve(
+    original: Request,
+    { clientAddress, shutdown, upgrade }: Connection,
+  ): Promise<Response> {
+    const path = canonicalPath(pathOf(original.url));
+    // 比對要在建立 request 之前，才知道套用哪一組限制。
+    const { endpoint, params } = resolve(original.method, path);
+    const limits = { ...defaults, ...endpoint.limits };
+    const { request, signal, abort, deadline, clear } = limitRequest(original, limits);
+    // 不記完整網址，query string 常帶 token。
+    const logError = (message: string, error: unknown) =>
+      logger.error(message, {
+        error,
+        requestId: getRequestId(request),
+        method: request.method,
+        path: path ?? "(不合法)",
+      });
+    setExchange(request, {
+      shutdown,
+      abort,
+      logError: (error) => logError("回應傳送失敗", error),
+    });
+
+    const c = {
+      request,
+      params,
+      // 不用 request.signal：在 Node 上，Request 被回收後它就不會再中止。
+      signal,
+      route: endpoint.route,
+      requestId: getRequestId(request),
+      clientAddress: plainAddress(clientAddress),
+    };
+    // 宣告的長度已經超過就不必等 handler 去讀。
+    const precheck = () => {
+      if (Number(request.headers.get("content-length") ?? 0) > limits.maxBodyBytes) {
+        throw bodyTooLarge(limits.maxBodyBytes);
+      }
+    };
+
+    const { steps, handler } = endpoint;
+    const chain: Chain = { steps, handler, precheck, deadline };
+    let response: Response;
+    // 有值代表請求失敗過，包含已經被 wrap 轉成回應的錯誤。
+    let failure: Chain["failure"];
+    try {
+      // wrap 自己卡住時由這一層回應。
+      response = await until(() => run(chain, c), deadline, { yieldFirst: true });
+      failure = chain.failure;
+      if (response instanceof SocketResponse) {
+        if (!upgrade) throw new HttpError(501, { detail: "這個平台還不支援 WebSocket" });
+        const { requestId } = c;
+        const session = { ...response.session, signal, abort, shutdown, logger, requestId };
+        return upgrade({
+          headers: new Headers({ [requestIdHeader]: requestId }),
+          open: (transport) => openSocket(transport, session),
+        });
+      }
+      response = withDefaultHeaders(request, response);
+    } catch (error) {
+      response = withDefaultHeaders(request, toProblemResponse(error));
+      failure = { error };
+    } finally {
+      clear();
+    }
+    // 4xx 是用戶端的問題，不寫 log。用戶端先離線造成的失敗也不是伺服器的錯誤。
+    if (failure && response.status >= 500 && !clientGone(signal)) {
+      logError("請求處理失敗", failure.error);
+    }
+    if (request.method !== "HEAD") return response;
+    // HEAD 沒有 body，串流要取消，否則來源不會停。
+    response.body?.cancel().catch(() => {});
+    return new Response(null, response);
+  }
 }
