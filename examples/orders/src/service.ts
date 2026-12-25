@@ -1,4 +1,4 @@
-import { type DefineService, validate } from "@soyts/core";
+import { behindProxy, type DefineService, validate } from "@soyts/core";
 import { createOrdersApp } from "./app.ts";
 import { ConfigSchema } from "./config.ts";
 import { memoryDatabase } from "./db.ts";
@@ -18,14 +18,15 @@ export const ordersService = (async ({ env, logger }) => {
     config.TOKEN_SECRET ?? crypto.randomUUID() + crypto.randomUUID(),
   );
   const endpoint = config.OTEL_EXPORTER_OTLP_ENDPOINT;
+  const app = createOrdersApp({
+    db,
+    tokens,
+    logger,
+    corsOrigins: config.CORS_ORIGINS,
+    docs: { path: config.DOCS_PATH, document },
+  });
   return {
-    app: createOrdersApp({
-      db,
-      tokens,
-      logger,
-      corsOrigins: config.CORS_ORIGINS,
-      docs: { path: config.DOCS_PATH, document },
-    }),
+    app: behindProxy(app, { hops: config.PROXY_HOPS }),
     port: config.PORT,
     hostname: config.HOST,
     parts: endpoint === undefined ? [] : [exportTelemetry(endpoint, logger)],

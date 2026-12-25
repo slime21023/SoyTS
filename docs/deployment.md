@@ -34,11 +34,31 @@ Kubernetes 移除流量是非同步的，收到 `SIGTERM` 時可能還有請求�
 - 範例用 `RUN_JOBS=false` 關閉排程器。建議另外部署一個單一副本跑排程，其他副本關閉。
 - 即使只有一個副本，滾動更新時新舊兩個也可能同時執行。**不能重複的工作要由 job 自己取鎖。**
 
+## 放在代理後面
+
+TLS 代理、負載平衡器或 CDN 後面的服務，直接看到的是代理的位址和 `http`。在 `service.ts` 用 `behindProxy` 還原：
+
+```ts
+app: behindProxy(createMyApp(deps), { hops: config.PROXY_HOPS }),
+```
+
+`hops` 是請求經過幾層自己的代理，例如 CDN → Ingress → 服務是 2。每一層都要算，但不改 `X-Forwarded-For` 的 TCP 負載平衡器不算。0 代表沒有代理，等於沒有包。
+
+| header | 用途 |
+|---|---|
+| `X-Forwarded-For` | 從右邊數來第 `hops` 個是 `c.clientAddress`，更左邊的可能是偽造的 |
+| `X-Forwarded-Proto` | `request.url` 的協定，只接受單一的 `http` 或 `https` |
+
+- **外部不能繞過代理直接連線。** 否則位址和協定都能偽造，要用防火牆或網路政策擋下。
+- **`hops` 設得比實際多時，位址可能被偽造；設得比實際少時，會拿到代理的位址。** 部署後從外部送一個請求，確認 log 的 `clientAddress`。
+- 每個入口的代理層數要相同。項目不足或不是 IP 時，兩個 header 都不採用，例如平台直接呼叫的健康檢查。
+- 每層代理都要把來源加進 `X-Forwarded-For`，最外層要覆寫 `X-Forwarded-Proto`，內層要原樣傳遞。
+- 不讀 `X-Forwarded-Host` 和 `Forwarded`。讓代理保留原本的 `Host`，nginx 要加 `proxy_set_header Host $host;`。
+
 ## 健康檢查
 
 用一般的路由即可，範例是 `GET /health`。
 
 ## 其他
 
-- 放在 TLS 代理後面時 `request.url` 是 `http`，`X-Forwarded-*` 目前不處理。
 - 記憶體內的狀態各副本不共用。

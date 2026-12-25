@@ -36,6 +36,21 @@ test("CORS_ORIGINS 的網站可以從瀏覽器呼叫", async () => {
   await expect(invalid).rejects.toThrow("a.test");
 });
 
+test("PROXY_HOPS 決定要不要採用代理轉送的位址", async () => {
+  const logged = async (env: Record<string, string>) => {
+    const addresses: unknown[] = [];
+    const info = (_: string, fields?: Record<string, unknown>) =>
+      void addresses.push(fields?.clientAddress);
+    const { app } = await ordersService({ env, logger: { ...console, info } });
+    const headers = { "x-forwarded-for": "6.6.6.6, 203.0.113.7" };
+    await app.fetch(new Request("http://localhost/orders", { headers }));
+    return addresses;
+  };
+  expect(await logged({})).toEqual([undefined]);
+  expect(await logged({ PROXY_HOPS: "1" })).toEqual(["203.0.113.7"]);
+});
+
 test("設定錯誤", () => {
+  expect(ordersService({ env: { PROXY_HOPS: "" }, logger: console })).rejects.toThrow("PROXY_HOPS");
   expect(ordersService({ env: { PORT: "x" }, logger: console })).rejects.toThrow("PORT");
 });

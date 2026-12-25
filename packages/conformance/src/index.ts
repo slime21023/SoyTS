@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import {
   type App,
+  behindProxy,
   cors,
   createApp,
   HttpError,
@@ -244,6 +245,31 @@ export const cases: readonly Case[] = [
         },
         { hostname: "127.0.0.1" },
       );
+    },
+  },
+  {
+    name: "behindProxy 還原用戶端的位址和協定，body 照常可用",
+    run: (createServer) => {
+      const app = createApp([
+        declarePost("/").handle(async (c) =>
+          Response.json([c.clientAddress, c.request.url, await c.request.text()]),
+        ),
+        declarePost("/unread").handle(() => new Response("ok")),
+      ]);
+      const headers = { "x-forwarded-for": "6.6.6.6, 203.0.113.7", "x-forwarded-proto": "https" };
+      return serving(createServer, behindProxy(app, { hops: 1 }), async (server) => {
+        const init = { method: "POST", headers };
+        const response = await fetch(server.url, { ...init, body: "hello" });
+        const url = server.url.href.replace("http:", "https:");
+        assert.deepEqual(await response.json(), ["203.0.113.7", url, "hello"]);
+        // 沒讀完的 body 不能拖住關閉。
+        const unread = await fetch(new URL("/unread", server.url), {
+          ...init,
+          body: new Uint8Array(900_000),
+        });
+        assert.equal(await unread.text(), "ok");
+        assert.notEqual(await within(1000, server.stop()), "逾時");
+      });
     },
   },
   {

@@ -134,7 +134,7 @@ get(docs.path, { hidden: true }).handle(() => Response.json(docs.document));
 - adapter 拒絕不合法的 `Host`。
 - 沒有 `cors()` 時，其他網站的前端讀不到回應。用法見 [api.md](api.md#cors)。
 - Bun 的串流回應超過 10 秒沒有資料會被斷線，長連線要定期送資料。
-- 放在 TLS 代理後面時 `request.url` 是 `http`。`X-Forwarded-*` 目前不處理。
+- 預設不採用 `X-Forwarded-*`。放在代理後面時用 `behindProxy`，見 [deployment.md](deployment.md#放在代理後面)。
 
 部署相關的注意事項見 [deployment.md](deployment.md)。
 
@@ -144,7 +144,7 @@ get(docs.path, { hidden: true }).handle(() => Response.json(docs.document));
 
 - `createServer` 支援 `hostname`、`logger`。
 - 有常駐程序的平台用 `runOn` 提供 `run`。
-- 用 `setClientAddress` 提供直接連線的位址。`getClientAddress` 不讀 `X-Forwarded-For`。
+- 用 `setClientAddress` 提供直接連線的位址，不讀 `X-Forwarded-For`，那由 `behindProxy` 處理。
 - 不合法的 `Host` 回 400，`Request` 不支援的方法回 501。
 - app 丟出的錯誤回 500 且不含細節。用戶端中斷造成的不記成伺服器錯誤。
 - `conformance` 的隨機測試送畸形的原始請求，檢查不論輸入如何都要成立的事：沒有 5xx（501、505 除外）、body 不會被當成另一個請求、`Host` 不影響路徑、伺服器持續可用。`FUZZ_RUNS` 加大次數，`FUZZ_SEED` 重現失敗。
